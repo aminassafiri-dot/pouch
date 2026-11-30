@@ -3,7 +3,7 @@
 :root{font-family:system-ui,Roboto,sans-serif;color:#192839;background:#f8fafc}*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button{cursor:pointer}header{position:sticky;top:0;background:#f8fafc;border-bottom:1px solid #e4eaf0;padding:14px 15px 0;z-index:5}.top,.toolbar{display:flex;justify-content:space-between;align-items:center;gap:9px}.brand{font-weight:850;font-size:26px;letter-spacing:-1px}.brand span{color:#228a76}.subtle{color:#788695;font-size:12px}.primary,.btn{border-radius:9px;padding:9px 12px;border:1px solid #dce3e9;background:white;color:#263a4d}.primary{background:#218a75;color:white;border-color:#218a75;font-weight:700}.search{width:100%;padding:11px;border:1px solid #dce3e9;border-radius:9px;margin:14px 0 0;background:white}.tabs{display:flex;gap:22px;margin-top:14px}.tab{border:0;background:none;color:#7b8795;padding:0 0 11px}.tab.active{color:#218a75;border-bottom:2px solid #218a75;font-weight:700}.count{font-size:12px;color:#83909d;padding:12px 15px}.row{display:flex;align-items:center;justify-content:space-between;gap:8px;background:white;border-bottom:1px solid #e7edf1;padding:11px 13px;min-height:65px}.row-title{font-size:14px;line-height:1.32;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.unread .row-title{font-weight:750}.meta{font-size:11px;color:#8795a2;margin-top:5px}.actions{display:flex;align-items:center}.small{border:0;background:none;font-size:20px;color:#758596;padding:7px 4px}.empty{text-align:center;color:#81909f;padding:70px 20px}.empty strong{display:block;color:#243748;margin-bottom:8px}.modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#1b2a3d77;padding:18px;z-index:20}.box{background:white;border-radius:15px;padding:20px;width:100%;max-width:450px}.field{width:100%;padding:11px;border:1px solid #dce3e9;border-radius:8px;margin:10px 0}.buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.hint{font-size:12px;color:#758596;line-height:1.5}.reader{background:#fff;min-height:100vh}.readerbar{position:sticky;top:0;background:#fff;display:flex;justify-content:space-between;gap:5px;padding:9px 12px;border-bottom:1px solid #e7eaf0;z-index:5}.reading{max-width:740px;margin:auto;padding:22px 17px 80px;font-family:Georgia,'Times New Roman',serif;font-size:17px;line-height:1.58;overflow-wrap:anywhere}.reading h1{font-family:system-ui,Roboto,sans-serif;font-size:25px;line-height:1.22;letter-spacing:-.5px;margin:8px 0 14px}.reading h2{font-size:1.22em;line-height:1.3;margin:1.5em 0 .65em}.reading h3{font-size:1.1em;line-height:1.35}.reading p{margin:0 0 1em}.reading img{max-width:100%;height:auto;display:block;margin:12px auto}.reading figure{margin:18px 0}.reading figcaption{font-size:.72em;color:#667583;line-height:1.4;margin-top:5px}.reading a{color:#1a8271}.reading blockquote{border-left:3px solid #aac8c0;padding-left:15px;margin-left:0;color:#485866}.reading table{display:block;overflow:auto}.reader-meta{font:12px system-ui;color:#83909b;margin-bottom:14px}.hero{width:calc(100% + 34px);max-width:none!important;margin:0 -17px 16px!important}.status{position:fixed;bottom:18px;left:18px;right:18px;background:#1a3445;color:white;border-radius:9px;padding:12px;z-index:30}body.dark{background:#101b26;color:#e6edf3}body.dark header,body.dark .readerbar{background:#152331;border-color:#344454}body.dark .row,body.dark .reader,body.dark .box{background:#182938;color:#e6edf3;border-color:#344454}body.dark .btn,body.dark .field,body.dark .search{background:#263747;color:#e6edf3;border-color:#425365}body.dark .reading{color:#e6edf3}body.dark .empty strong{color:#e6edf3}
 </style></head><body><div id="app"></div><script>
 'use strict';
-const APP_VERSION='2.1.0';
+const APP_VERSION='2.2.0';
 const KEY='pouch_articles_v1',PREF='pouch_preferences_v1';
 let articles=load(KEY,[]),prefs=load(PREF,{theme:'light',font:17}),filter='inbox',query='',current=null,dialog=null;
 function load(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}}
@@ -15,68 +15,82 @@ function toast(m){document.querySelector('.status')?.remove();let e=document.cre
 function normal(u){try{let v=new URL(u.trim());if(!['http:','https:'].includes(v.protocol))return null;v.hash='';return v.href}catch{return null}}
 /* The extractor below is sent to the Android WebView. Change it here without changing native Java. */
 function articleExtractor(){
- try{
+ try {
   const doc=document,base=doc.baseURI;
-  const abs=u=>{try{return new URL(u,base).href}catch{return ''}};
-  const cleanText=s=>(s||'').replace(/\s+/g,' ').trim();
-  const meta=(key)=>doc.querySelector('meta[property="'+key+'"],meta[name="'+key+'"]')?.content||'';
-  const title=cleanText(meta('og:title')||doc.querySelector('h1')?.innerText||doc.title);
-  const author=cleanText(meta('author')||doc.querySelector('[rel="author"],[itemprop="author"]')?.innerText||'');
-  const hero=abs(meta('og:image')||doc.querySelector('article img')?.currentSrc||'');
-  const BAD=/(^|[\s_-])(advert|advertisement|ad-container|ad-slot|sponsor|promo|newsletter|related|recommend|trending|popular|share|social|cookie|consent|navigation|sidebar|breadcrumb|outbrain|taboola|comments|subscribe|paywall|popup|modal|footer|header)([\s_-]|$)/i;
-  const candidates=[...doc.querySelectorAll('article,[itemprop="articleBody"],main,[role="main"],section,div')];
-  let best=null,bestScore=-Infinity;
-  for(let node of candidates){
-   if(node.closest('nav,footer,header,aside')||BAD.test(String(node.className||'')+' '+node.id))continue;
-   let ps=[...node.querySelectorAll('p')].filter(p=>cleanText(p.innerText).length>45);
+  const text=e=>(e?.textContent||'').replace(/\s+/g,' ').trim();
+  const absolute=u=>{try{return new URL(u,base).href}catch{return ''}};
+  const meta=k=>doc.querySelector('meta[property="'+k+'"],meta[name="'+k+'"]')?.content||'';
+  const title=text(doc.querySelector('h1'))||meta('og:title')||doc.title;
+  const author=meta('author')||text(doc.querySelector('[rel="author"],[itemprop="author"]'));
+  const hero=absolute(meta('og:image'));
+  // Generic article selection: prefer semantic article bodies and dense paragraphs.
+  const excluded=/(^|[\s_-])(ad|ads|advert|advertisement|advertising|sponsor|sponsored|promo|promotion|affiliate|commerce|deal|deals|product|products|shopping|newsletter|related|recommend|trending|popular|share|social|cookie|consent|navigation|sidebar|breadcrumb|outbrain|taboola|comments|subscribe|paywall|popup|modal|footer|header|widget|read-more|most-read)([\s_-]|$)/i;
+  const bad=e=>excluded.test([e.id,typeof e.className==='string'?e.className:'',e.getAttribute('role'),e.getAttribute('aria-label'),e.getAttribute('data-testid')].join(' '));
+  const blocked=e=>e.closest('nav,footer,header,aside,form')||[e,...(function*(x){while(x.parentElement){x=x.parentElement;yield x}})(e)].some(bad);
+  const nodes=[...doc.querySelectorAll('article,[itemprop="articleBody"],[class*="article-body"],[class*="article-content"],[class*="entry-content"],main,[role="main"],section,div')];
+  let winner=null,scoreMax=-1e9;
+  for(const node of nodes){
+   if(blocked(node))continue;
+   const ps=[...node.querySelectorAll('p')].filter(p=>!blocked(p)&&text(p).length>=55);
    if(ps.length<2)continue;
-   let length=ps.reduce((s,p)=>s+cleanText(p.innerText).length,0);
-   let links=cleanText([...node.querySelectorAll('a')].map(a=>a.innerText).join(' ')).length;
-   let all=cleanText(node.innerText).length||1;
-   let score=length + ps.length*40 - (links/all)*length*1.5;
-   if(node.matches('article,[itemprop="articleBody"]'))score*=1.5;
-   if(node.matches('main,[role="main"]'))score*=1.1;
-   if(score>bestScore){bestScore=score;best=node}
+   const pLen=ps.reduce((n,p)=>n+text(p).length,0);
+   const aLen=[...node.querySelectorAll('a')].filter(a=>!blocked(a)).reduce((n,a)=>n+text(a).length,0);
+   const total=Math.max(1,text(node).length);
+   const density=aLen/total;
+   const tag=node.tagName.toLowerCase();
+   let bonus=node.matches('[itemprop="articleBody"]')?1400:tag==='article'?1000:node.matches('[class*="article-body"],[class*="article-content"],[class*="entry-content"]')?650:0;
+   // Prefer the smallest coherent body rather than a wrapper that repeats content.
+   const raw=pLen+ps.length*45+bonus-density*pLen*2.2-Math.max(0,total-pLen)*.22;
+   const score=raw/(1+Math.log2(Math.max(1,node.querySelectorAll('p').length-ps.length+1))*.12);
+   if(score>scoreMax){winner=node;scoreMax=score}
   }
-  if(!best)best=doc.querySelector('article,main')||doc.body;
-  const copy=best.cloneNode(true);
-  copy.querySelectorAll('script,style,nav,header,footer,aside,form,iframe,object,embed,button,input,svg,noscript').forEach(e=>e.remove());
-  copy.querySelectorAll('*').forEach(e=>{
-   const marker=(String(e.className||'')+' '+e.id+' '+(e.getAttribute('aria-label')||''));
-   if(BAD.test(marker)){e.remove();return}
+  if(!winner)winner=doc.querySelector('[itemprop="articleBody"],article,main')||doc.body;
+  const root=winner.cloneNode(true);
+  const kill='script,style,noscript,nav,header,footer,aside,form,iframe,object,embed,button,input,svg,canvas,dialog,[role="navigation"],[role="complementary"],[aria-hidden="true"]';
+  root.querySelectorAll(kill).forEach(e=>e.remove());
+  root.querySelectorAll('*').forEach(e=>{
+   if(bad(e)){e.remove();return}
    if(e.tagName==='IMG'){
-    let original=e.getAttribute('data-src')||e.getAttribute('data-original')||e.getAttribute('data-lazy-src')||e.getAttribute('src')||'';
-    let source=e.getAttribute('srcset')||e.getAttribute('data-srcset')||'';
-    if(source){let entries=source.split(',').map(x=>x.trim().split(/\s+/));let last=entries[entries.length-1];if(last&&last[0])original=last[0]}
-    let u=abs(original);if(/^https?:/.test(u))e.setAttribute('src',u);
-    else e.removeAttribute('src');
+    let src=e.getAttribute('data-src')||e.getAttribute('data-original')||e.getAttribute('data-lazy-src')||e.getAttribute('src')||'';
+    const ss=e.getAttribute('data-srcset')||e.getAttribute('srcset');
+    if(ss){let items=ss.split(',').map(x=>x.trim().split(/\s+/));let valid=items.filter(x=>x[0]);if(valid.length)src=valid[valid.length-1][0]}
+    const u=absolute(src);if(/^https?:/.test(u))e.setAttribute('src',u);else e.removeAttribute('src');
    }
-   if(e.tagName==='A'){let u=abs(e.getAttribute('href')||'');if(/^https?:/.test(u))e.setAttribute('href',u);else e.removeAttribute('href')}
-   if(e.tagName==='SOURCE'){let u=abs(e.getAttribute('src')||'');if(/^https?:/.test(u))e.setAttribute('src',u)}
-   for(let a of [...e.attributes]){let n=a.name.toLowerCase();if(n.startsWith('on')||['style','srcset','data-src','data-srcset','data-original','data-lazy-src','loading','sizes'].includes(n))e.removeAttribute(a.name)}
+   if(e.tagName==='A'){let u=absolute(e.getAttribute('href')||'');if(/^https?:/.test(u))e.setAttribute('href',u);else e.removeAttribute('href')}
+   for(const attr of [...e.attributes]){const n=attr.name.toLowerCase();if(n.startsWith('on')||['style','srcset','data-srcset','data-src','data-original','data-lazy-src','loading','sizes','srcdoc'].includes(n))e.removeAttribute(attr.name)}
   });
-  // Remove leading duplicate title and short publisher boilerplate without removing real paragraphs.
-  let children=[...copy.querySelectorAll('h1,h2,h3,p')].slice(0,12);
-  for(let e of children){
-   let t=cleanText(e.innerText);
-   if(/^H[1-6]$/.test(e.tagName)&&(t.toLowerCase()===title.toLowerCase()||title.toLowerCase().startsWith(t.toLowerCase())&&t.length>35))e.remove();
-   else if(e.matches('p,div')&&t.length<170&&/^(affiliate links|we may earn a commission|read more:|advertisement|sign up for our newsletter)/i.test(t))e.remove();
+  // Remove duplicate title and pre-article boilerplate only at the beginning.
+  const elements=[...root.querySelectorAll('h1,h2,h3,p,figure,img')];
+  let started=false;
+  for(const e of elements.slice(0,16)){
+   if(!e.isConnected)continue;
+   const t=text(e).toLowerCase(),h=title.toLowerCase();
+   if(!started && /^H[1-3]$/.test(e.tagName) && (t===h || (t.length>35&&h.includes(t)))){e.remove();continue}
+   if(!started && e.tagName==='P' && t.length<220 && /^(affiliate links|we may earn a commission|advertisement|sign up|read more:)/i.test(t)){e.remove();continue}
+   if(e.tagName==='P'&&t.length>90)started=true;
   }
-  let text=cleanText(copy.innerText);
-  if(text.length<80)throw Error('No substantial article body');
-  return JSON.stringify({title,author,image:hero,site:location.hostname,html:copy.innerHTML,text});
+  // De-duplicate identical images and consecutive repeated paragraphs.
+  const seenImages=new Set();
+  for(const img of root.querySelectorAll('img')){
+   const u=img.getAttribute('src');if(!u||seenImages.has(u)){img.remove();continue}seenImages.add(u);
+  }
+  let prev='';
+  for(const el of root.querySelectorAll('p')){let t=text(el);if(t.length>40&&t===prev)el.remove();else if(t.length>40)prev=t}
+  const content=text(root);
+  if(content.length<100)throw Error('No substantial article body');
+  return JSON.stringify({title,author,image:hero,site:location.hostname,html:root.innerHTML,text:content,diagnostics:{engine:'Pouch content scoring 2.2',candidateCount:nodes.length,selectedTag:winner.tagName,selectedClass:String(winner.className||'').slice(0,150),score:Math.round(scoreMax),paragraphs:root.querySelectorAll('p').length,images:root.querySelectorAll('img').length,characters:content.length}});
  }catch(e){return JSON.stringify({error:String(e)})}
 }
 const EXTRACTION_SCRIPT='('+articleExtractor.toString()+')()';
 function add(url,again=false){url=normal(url);if(!url){toast('Enter a valid URL');return}let a=articles.find(x=>x.url===url);if(a&&!again){toast('Already saved');return}if(!a){a={url,title:host(url),site:host(url),html:'',text:'',image:'',author:'',added:Date.now(),read:false,archived:false,favorite:false,state:'queued'};articles.unshift(a)}else a.state='queued';save();render();if(window.PouchNative?.captureWithScript)PouchNative.captureWithScript(url,EXTRACTION_SCRIPT);else{a.state='failed';save();render();toast('Install updated APK for new extractor')}}
 window.receiveSharedUrls=urls=>{if(Array.isArray(urls))urls.forEach(u=>add(u))};
-window.captureComplete=(url,data)=>{let a=articles.find(x=>x.url===url);if(!a)return;try{let r=JSON.parse(data);if(r.error||!r.text||r.text.length<80)throw Error('No article');Object.assign(a,{title:r.title||a.title,author:r.author||'',image:r.image||'',html:r.html||'',text:r.text,site:r.site||a.site,state:'saved'})}catch{a.state='failed'}save();render()};
+window.captureComplete=(url,data)=>{let a=articles.find(x=>x.url===url);if(!a)return;try{let r=JSON.parse(data);if(r.error||!r.text||r.text.length<80)throw Error('No article');Object.assign(a,{title:r.title||a.title,author:r.author||'',image:r.image||'',html:r.html||'',text:r.text,site:r.site||a.site,diagnostics:r.diagnostics||{},state:'saved'})}catch{a.state='failed'}save();render()};
 window.captureFailed=url=>{let a=articles.find(x=>x.url===url);if(a){a.state='failed';save();render()}};
 function update(url,key,val){let a=articles.find(x=>x.url===url);if(a){a[key]=val;save();render()}}
 function remove(url){let a=articles.find(x=>x.url===url);if(!a||!confirm('Permanently delete this article?'))return;articles=articles.filter(x=>x.url!==url);current=null;save();render();toast('Deleted')}
 function openArticle(url){let a=articles.find(x=>x.url===url);if(!a)return;current=url;a.read=true;save();render();scrollTo(0,0)}
 function safeHTML(html){let d=new DOMParser().parseFromString(html,'text/html');d.querySelectorAll('script,style,iframe,object,embed,form,link,meta,base,svg,button').forEach(e=>e.remove());d.querySelectorAll('*').forEach(e=>{for(let a of [...e.attributes]){let n=a.name.toLowerCase(),v=a.value.trim();if(n.startsWith('on')||['style','srcdoc','srcset','ping','action','formaction'].includes(n)||(['href','src'].includes(n)&&!/^https?:\/\//i.test(v)))e.removeAttribute(a.name)}});return d.body.innerHTML}
-function render(){document.body.classList.toggle('dark',prefs.theme==='dark');let root=document.getElementById('app');if(current){let a=articles.find(x=>x.url===current);if(!a){current=null;return render()}let body=safeHTML(a.html||'');let firstImg=new DOMParser().parseFromString(body,'text/html').querySelector('img')?.src||'';let hero=a.image&&a.image!==firstImg?`<img class="hero" src="${esc(a.image)}" alt="">`:'';root.innerHTML=`<div class="reader"><div class="readerbar"><button class="btn" onclick="goBack()">‹ Back</button><div><button class="btn" onclick="recapture()">↻ Recapture</button> <button class="btn" onclick="remove(current)">Delete</button></div></div><div class="reading" style="font-size:${prefs.font}px"><h1>${esc(a.title)}</h1><div class="reader-meta">${esc(a.site)}${a.author?' · '+esc(a.author):''}</div>${hero}${a.state==='queued'?'<p>Capturing article…</p>':a.state==='failed'?'<p>Could not extract this article. Try Recapture.</p>':body||'<p>No article content yet.</p>'}<p style="border-top:1px solid #ddd;padding-top:20px"><a href="${esc(a.url)}">Open original article ↗</a></p></div></div>`;return}
+function render(){document.body.classList.toggle('dark',prefs.theme==='dark');let root=document.getElementById('app');if(current){let a=articles.find(x=>x.url===current);if(!a){current=null;return render()}let body=safeHTML(a.html||'');let allImgs=[...new DOMParser().parseFromString(body,'text/html').querySelectorAll('img')].map(x=>x.src);let hero=a.image&&!allImgs.includes(a.image)?`<img class="hero" src="${esc(a.image)}" alt="">`:'';root.innerHTML=`<div class="reader"><div class="readerbar"><button class="btn" onclick="goBack()">‹ Back</button><div><button class="btn" onclick="recapture()">↻ Recapture</button> <button class="btn" onclick="remove(current)">Delete</button></div></div><div class="reading" style="font-size:${prefs.font}px"><h1>${esc(a.title)}</h1><div class="reader-meta">${esc(a.site)}${a.author?' · '+esc(a.author):''}</div>${hero}${a.state==='queued'?'<p>Capturing article…</p>':a.state==='failed'?'<p>Could not extract this article. Try Recapture.</p>':body||'<p>No article content yet.</p>'}<p style="border-top:1px solid #ddd;padding-top:20px"><a href="${esc(a.url)}">Open original article ↗</a></p></div></div>`;return}
 let list=articles.filter(a=>filter==='archive'?a.archived:filter==='favorites'?a.favorite:!a.archived).filter(a=>(a.title+' '+a.site+' '+a.text).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>b.added-a.added);
 root.innerHTML=`<header><div class="top"><div><div class="brand">pouch<span>.</span></div><div class="subtle">Your articles, kept simple</div></div><div><button class="btn" onclick="settings()">⚙</button> <button class="primary" onclick="showAdd()">+ Save</button></div></div><input id="search" class="search" placeholder="Search articles" value="${esc(query)}" oninput="searchChanged(this.value)"><div class="tabs">${[['inbox','All'],['favorites','Favourites'],['archive','Archived']].map(([k,v])=>`<button class="tab ${filter===k?'active':''}" onclick="filter='${k}';render()">${v}</button>`).join('')}</div></header><div class="count">${list.length} articles · compact view</div>${list.length?list.map(a=>{let u=encodeURIComponent(a.url);return `<div class="row ${a.read?'':'unread'}"><div style="min-width:0;flex:1" onclick="openArticle(decodeURIComponent('${u}'))"><div class="row-title">${esc(a.title)}</div><div class="meta">${esc(a.site)} · ${date(a.added)} ${a.state==='queued'?'· Queued':a.state==='failed'?'· Retry needed':''}</div></div><div class="actions"><button class="small" onclick="update(decodeURIComponent('${u}'),'favorite',${!a.favorite})">${a.favorite?'★':'☆'}</button><button class="small" onclick="update(decodeURIComponent('${u}'),'archived',${!a.archived})">${a.archived?'↩':'▣'}</button><button class="small" onclick="remove(decodeURIComponent('${u}'))">×</button></div></div>`}).join(''):'<div class="empty"><strong>Nothing here yet</strong>Save an article or share a link to Pouch.</div>'}`}
 function searchChanged(v){query=v;let pos=document.getElementById('search').selectionStart;render();let e=document.getElementById('search');e.focus();e.setSelectionRange(pos,pos)}
@@ -84,8 +98,16 @@ window.goBack=()=>{if(dialog){closeModal();return}if(current){current=null;rende
 function modal(s){dialog=document.createElement('div');dialog.className='modal';dialog.innerHTML='<div class="box">'+s+'</div>';dialog.onclick=e=>{if(e.target===dialog)closeModal()};document.body.append(dialog)}
 function closeModal(){dialog?.remove();dialog=null}
 function showAdd(){modal(`<h2>Save an article</h2><form onsubmit="event.preventDefault();let u=document.getElementById('url').value;closeModal();add(u)"><input class="field" id="url" type="url" placeholder="https://example.com/article" required><div class="buttons"><button type="button" class="btn" onclick="closeModal()">Cancel</button><button class="primary">Save</button></div></form>`);document.getElementById('url').focus()}
-function settings(){let url=window.PouchNative?.getUpdateUrl?.()||'';modal(`<h2>Settings</h2><p class="hint"><strong>Pouch version ${APP_VERSION}</strong></p><label>Appearance<select id="theme" class="field"><option value="light" ${prefs.theme==='light'?'selected':''}>Light</option><option value="dark" ${prefs.theme==='dark'?'selected':''}>Dark</option></select></label><label>Reader font size<select id="font" class="field">${[15,17,19,21,23].map(n=>`<option value="${n}" ${prefs.font===n?'selected':''}>${n}px</option>`).join('')}</select></label><label>GitHub Pages update URL<input class="field" id="updateurl" value="${esc(url)}" placeholder="https://USERNAME.github.io/pouch/index.html"></label><p class="hint">Optional. Use a GitHub Pages site you control to update the interface and extraction logic without rebuilding the APK.</p><div class="buttons"><button class="btn" onclick="closeModal()">Cancel</button><button class="primary" onclick="applySettings()">Save</button></div>`)}
+function settings(){let url=window.PouchNative?.getUpdateUrl?.()||'';modal(`<h2>Settings</h2><p class="hint"><strong>Pouch version ${APP_VERSION}</strong></p><button class="btn" onclick="showDiagnostics()">Export article diagnostics</button><label>Appearance<select id="theme" class="field"><option value="light" ${prefs.theme==='light'?'selected':''}>Light</option><option value="dark" ${prefs.theme==='dark'?'selected':''}>Dark</option></select></label><label>Reader font size<select id="font" class="field">${[15,17,19,21,23].map(n=>`<option value="${n}" ${prefs.font===n?'selected':''}>${n}px</option>`).join('')}</select></label><label>GitHub Pages update URL<input class="field" id="updateurl" value="${esc(url)}" placeholder="https://USERNAME.github.io/pouch/index.html"></label><p class="hint">Optional. Use a GitHub Pages site you control to update the interface and extraction logic without rebuilding the APK.</p><div class="buttons"><button class="btn" onclick="closeModal()">Cancel</button><button class="primary" onclick="applySettings()">Save</button></div>`)}
 function applySettings(){prefs.theme=document.getElementById('theme').value;prefs.font=+document.getElementById('font').value;localStorage.setItem(PREF,JSON.stringify(prefs));window.PouchNative?.setUpdateUrl?.(document.getElementById('updateurl').value.trim());closeModal();render();toast('Settings saved')}
+function showDiagnostics(){
+ const a=articles.find(x=>x.url===current)||articles[0];
+ if(!a){toast('Save an article first');return}
+ const report=JSON.stringify({pouchVersion:APP_VERSION,url:a.url,title:a.title,state:a.state,metadata:{author:a.author,site:a.site,image:a.image},diagnostics:a.diagnostics||{},extractedHTML:a.html||'',extractedText:a.text||''},null,2);
+ closeModal();modal('<h2>Article diagnostics</h2><p class="hint">Select all and copy this report to share for troubleshooting. It includes the saved article text and HTML.</p><textarea id="report" class="field" style="height:45vh;font:12px monospace"></textarea><div class="buttons"><button class="btn" onclick="closeModal()">Close</button><button class="primary" onclick="copyDiagnostics()">Copy</button></div>');
+ document.getElementById('report').value=report;
+}
+function copyDiagnostics(){let e=document.getElementById('report');e.select();try{document.execCommand('copy');toast('Diagnostics copied')}catch{toast('Select and copy the report manually')}}
 function recapture(){let a=articles.find(x=>x.url===current);if(a)add(a.url,true)}
 render();
 </script></body></html>
