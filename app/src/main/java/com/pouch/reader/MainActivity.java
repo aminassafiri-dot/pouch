@@ -6,21 +6,21 @@ import android.webkit.*;
 import android.content.*;
 import android.os.Handler;
 import android.os.Looper;
-import android.net.Uri;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
 import org.json.*;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 
 public class MainActivity extends Activity {
     private WebView ui, extractor;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final String HOME = "https://appassets.androidplatform.net/live/index.html";
-    private boolean ready = false;
-    private final java.util.ArrayDeque<String> captureQueue = new java.util.ArrayDeque<>();
-    private boolean capturing = false;
+    private static final String HOME = "https://appassets.androidplatform.net/live/index.html";
+    private boolean ready = false, capturing = false;
+    private final ArrayDeque<String[]> captureQueue = new ArrayDeque<>();
+    private Runnable captureTimeout;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
         ui.addJavascriptInterface(new Bridge(), "PouchNative");
         WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
             .addPathHandler("/live/", path -> {
+                if (!"index.html".equals(path)) return null;
                 try {
                     File f = new File(getFilesDir(), "index.html");
                     InputStream in = f.exists() ? new FileInputStream(f) : getAssets().open("index.html");
@@ -44,14 +45,12 @@ public class MainActivity extends Activity {
                 return loader.shouldInterceptRequest(r.getUrl());
             }
             @Override public void onPageFinished(WebView v, String url) {
-                if (HOME.equals(url)) {
-                    ready = true;
-                    deliverPending();
-                }
+                if (HOME.equals(url)) { ready = true; deliverPending(); }
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 if (!HOME.equals(r.getUrl().toString())) {
-                    startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
+                    Intent intent = new Intent(Intent.ACTION_VIEW, r.getUrl());
+                    try { startActivity(intent); } catch (Exception ignored) {}
                     return true;
                 }
                 return false;
@@ -105,53 +104,59 @@ public class MainActivity extends Activity {
         while ((n = in.read(a)) != -1) b.write(a, 0, n);
         return b.toByteArray();
     }
-    private void enqueueCapture(String url) {
-        if (!url.startsWith("https://") && !url.startsWith("http://")) return;
-        captureQueue.add(url);
-        if (!capturing) nextCapture();
-    }
     private void nextCapture() {
-        String url = captureQueue.poll();
-        if (url == null) { capturing = false; return; }
+        if (captureTimeout != null) handler.removeCallbacks(captureTimeout);
+        String[] job = captureQueue.poll();
+        if (job == null) { capturing = false; if (extractor != null) { extractor.destroy(); extractor = null; } return; }
         capturing = true;
         if (extractor != null) { extractor.destroy(); extractor = null; }
-        extractor = new WebView(this);
-        extractor.getSettings().setJavaScriptEnabled(true);
-        extractor.getSettings().setDomStorageEnabled(true);
-        extractor.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        extractor.setWebViewClient(new WebViewClient() {
-            private boolean extracted = false;
-            @Override public void onPageFinished(WebView view, String page) {
-                if (extracted) return;
-                extracted = true;
+        WebView view = new WebView(this);
+        extractor = view;
+        view.getSettings().setJavaScriptEnabled(true);
+        view.getSettings().setDomStorageEnabled(true);
+        view.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        view.getSettings().setAllowFileAccess(false);
+        view.getSettings().setAllowContentAccess(false);
+        final boolean[] done = {false};
+        captureTimeout = () -> {
+            if (extractor != view || done[0]) return;
+            done[0] = true;
+            js("window.captureFailed(" + JSONObject.quote(job[0]) + ")");
+            nextCapture();
+        };
+        handler.postDelayed(captureTimeout, 25000);
+        view.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v, String page) {
                 handler.postDelayed(() -> {
-                    if (extractor != view) return;
-                    String script = "(function(){try{" +
-                        "let root=document.querySelector('article')||document.querySelector('main');" +
-                        "if(!root){let nodes=[...document.querySelectorAll('section,div')];root=nodes.filter(x=>x.querySelectorAll('p').length>=3).sort((a,b)=>b.innerText.length-a.innerText.length)[0]||document.body;}" +
-                        "let copy=root.cloneNode(true);copy.querySelectorAll('script,style,nav,footer,header,aside,form,iframe,button,svg').forEach(x=>x.remove());" +
-                        "copy.querySelectorAll('*').forEach(x=>{[...x.attributes].forEach(a=>{if(a.name.startsWith('on')||a.name==='style'||a.name==='srcset')x.removeAttribute(a.name)});if(x.tagName==='IMG'){let s=x.getAttribute('src')||x.getAttribute('data-src');if(s){try{x.src=new URL(s,document.baseURI).href}catch(e){}}}if(x.tagName==='A'){try{x.href=new URL(x.getAttribute('href'),document.baseURI).href}catch(e){}}});" +
-                        "let title=document.querySelector('meta[property=\\\"og:title\\\"]')?.content||document.title||location.hostname;" +
-                        "let image=document.querySelector('meta[property=\\\"og:image\\\"]')?.content||root.querySelector('img')?.src||'';" +
-                        "return JSON.stringify({url:location.href,title:title,image:image,html:copy.innerHTML,text:copy.innerText||'',site:location.hostname});" +
-                        "}catch(e){return JSON.stringify({error:String(e)})}})()";
-                    view.evaluateJavascript(script, result -> {
+                    if (extractor != v || done[0]) return;
+                    done[0] = true;
+                    v.evaluateJavascript(job[1], result -> {
                         try {
                             String decoded = new JSONArray("[" + result + "]").getString(0);
-                            js("window.captureComplete(" + JSONObject.quote(url) + "," + JSONObject.quote(decoded) + ")");
-                        } catch (Exception e) { js("window.captureFailed(" + JSONObject.quote(url) + ")"); }
+                            js("window.captureComplete(" + JSONObject.quote(job[0]) + "," + JSONObject.quote(decoded) + ")");
+                        } catch (Exception e) { js("window.captureFailed(" + JSONObject.quote(job[0]) + ")"); }
                         nextCapture();
                     });
                 }, 1800);
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                if (r.isForMainFrame()) { js("window.captureFailed(" + JSONObject.quote(url) + ")"); nextCapture(); }
+                if (r.isForMainFrame() && !done[0]) { done[0] = true; js("window.captureFailed(" + JSONObject.quote(job[0]) + ")"); nextCapture(); }
             }
         });
-        extractor.loadUrl(url);
+        view.loadUrl(job[0]);
     }
     public class Bridge {
-        @JavascriptInterface public void capture(String url) { handler.post(() -> enqueueCapture(url)); }
+        @JavascriptInterface public void captureWithScript(String url, String script) {
+            handler.post(() -> {
+                try {
+                    URL u = new URL(url);
+                    if (!("https".equals(u.getProtocol()) || "http".equals(u.getProtocol()))) return;
+                    if (script == null || script.length() > 100000) return;
+                    captureQueue.add(new String[]{url, script});
+                    if (!capturing) nextCapture();
+                } catch (Exception ignored) { }
+            });
+        }
         @JavascriptInterface public void setUpdateUrl(String url) {
             if (!url.isEmpty()) {
                 try {
@@ -165,5 +170,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String getUpdateUrl() { return getSharedPreferences("pouch", MODE_PRIVATE).getString("updateUrl", ""); }
     }
     @Override public void onBackPressed() { js("window.goBack && window.goBack()"); }
-    @Override protected void onDestroy() { if (extractor != null) extractor.destroy(); if (ui != null) ui.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        if (captureTimeout != null) handler.removeCallbacks(captureTimeout);
+        if (extractor != null) extractor.destroy();
+        if (ui != null) ui.destroy();
+        super.onDestroy();
+    }
 }
