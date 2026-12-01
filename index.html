@@ -3,13 +3,13 @@
 :root{font-family:system-ui,Roboto,sans-serif;color:#192839;background:#f8fafc}*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button{cursor:pointer}header{position:sticky;top:0;background:#f8fafc;border-bottom:1px solid #e4eaf0;padding:14px 15px 0;z-index:5}.top,.toolbar{display:flex;justify-content:space-between;align-items:center;gap:9px}.brand{font-weight:850;font-size:26px;letter-spacing:-1px}.brand span{color:#228a76}.subtle{color:#788695;font-size:12px}.primary,.btn{border-radius:9px;padding:9px 12px;border:1px solid #dce3e9;background:white;color:#263a4d}.primary{background:#218a75;color:white;border-color:#218a75;font-weight:700}.search{width:100%;padding:11px;border:1px solid #dce3e9;border-radius:9px;margin:14px 0 0;background:white}.tabs{display:flex;gap:22px;margin-top:14px}.tab{border:0;background:none;color:#7b8795;padding:0 0 11px}.tab.active{color:#218a75;border-bottom:2px solid #218a75;font-weight:700}.count{font-size:12px;color:#83909d;padding:12px 15px}.row{display:flex;align-items:center;justify-content:space-between;gap:8px;background:white;border-bottom:1px solid #e7edf1;padding:11px 13px;min-height:65px}.row-title{font-size:14px;line-height:1.32;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.unread .row-title{font-weight:750}.meta{font-size:11px;color:#8795a2;margin-top:5px}.actions{display:flex;align-items:center}.small{border:0;background:none;font-size:20px;color:#758596;padding:7px 4px}.empty{text-align:center;color:#81909f;padding:70px 20px}.empty strong{display:block;color:#243748;margin-bottom:8px}.modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#1b2a3d77;padding:18px;z-index:20}.box{background:white;border-radius:15px;padding:20px;width:100%;max-width:450px}.field{width:100%;padding:11px;border:1px solid #dce3e9;border-radius:8px;margin:10px 0}.buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.hint{font-size:12px;color:#758596;line-height:1.5}.reader{background:#fff;min-height:100vh}.readerbar{position:sticky;top:0;background:#fff;display:flex;justify-content:space-between;gap:5px;padding:9px 12px;border-bottom:1px solid #e7eaf0;z-index:5}.reading{max-width:740px;margin:auto;padding:22px 17px 80px;font-family:Georgia,'Times New Roman',serif;font-size:17px;line-height:1.58;overflow-wrap:anywhere}.reading h1{font-family:system-ui,Roboto,sans-serif;font-size:25px;line-height:1.22;letter-spacing:-.5px;margin:8px 0 14px}.reading h2{font-size:1.22em;line-height:1.3;margin:1.5em 0 .65em}.reading h3{font-size:1.1em;line-height:1.35}.reading p{margin:0 0 1em}.reading img{max-width:100%;height:auto;display:block;margin:12px auto}.reading figure{margin:18px 0}.reading figcaption{font-size:.72em;color:#667583;line-height:1.4;margin-top:5px}.reading a{color:#1a8271}.reading blockquote{border-left:3px solid #aac8c0;padding-left:15px;margin-left:0;color:#485866}.reading table{display:block;overflow:auto}.reader-meta{font:12px system-ui;color:#83909b;margin-bottom:14px}.hero{width:calc(100% + 34px);max-width:none!important;margin:0 -17px 16px!important}.status{position:fixed;bottom:18px;left:18px;right:18px;background:#1a3445;color:white;border-radius:9px;padding:12px;z-index:30}body.dark{background:#101b26;color:#e6edf3}body.dark header,body.dark .readerbar{background:#152331;border-color:#344454}body.dark .row,body.dark .reader,body.dark .box{background:#182938;color:#e6edf3;border-color:#344454}body.dark .btn,body.dark .field,body.dark .search{background:#263747;color:#e6edf3;border-color:#425365}body.dark .reading{color:#e6edf3}body.dark .empty strong{color:#e6edf3}
 
 /* Pouch 2.3 compact library and reader */
-html{padding-top:0;background:#f8fafc}body{padding-bottom:0}
+html{padding-top:env(safe-area-inset-top,0px);background:#f8fafc}body{padding-bottom:env(safe-area-inset-bottom,0px)}
 .top{padding-bottom:11px}.toolicon{width:38px;height:38px;display:grid;place-items:center;border:1px solid #e0e8eb;background:white;border-radius:11px;color:#247e70;padding:8px}.toolicon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.actions{gap:7px}.article-row{display:flex;gap:12px;align-items:center;padding:12px 15px;background:white;border-bottom:1px solid #e8edf1;min-height:83px;touch-action:pan-y;user-select:none;-webkit-user-select:none}.article-info{flex:1;min-width:0}.article-row .row-title{font-weight:650;line-height:1.35}.thumb{width:76px;height:61px;border-radius:8px;flex-shrink:0;background:#e9f0f0;display:grid;place-items:center;color:#9aafad;overflow:hidden}.thumb img{width:100%;height:100%;object-fit:cover}.capture-state{color:#168a76;font-size:11px;margin-top:4px}.readerbar{transition:transform .18s,opacity .18s}.readerbar.hidden{transform:translateY(-120%);opacity:0;pointer-events:none;position:absolute}.fonttools{display:flex;gap:7px}.archive-bottom{display:block;margin:30px auto 20px;width:100%;padding:14px;background:#218a75;border:0;border-radius:10px;color:white;font-weight:750;font-size:15px}.original{padding-top:20px;border-top:1px solid #e3e8eb}.actionbutton{text-align:left;background:#f7fafb;cursor:pointer}.danger{color:#b33636}.statgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.statgrid div{background:#edf6f3;border-radius:10px;padding:13px 6px;text-align:center}.statgrid strong{display:block;font-size:25px;color:#218a75}.statgrid span{font-size:12px;color:#677a83}.statline{display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px solid #e4e9ed;font-size:13px}.readerbar{top:0}.reader{min-height:100vh}
 body.dark .article-row{background:#182938;border-color:#344454}body.dark .toolicon{background:#263747;border-color:#425365;color:#7ed1bb}body.dark .statgrid div{background:#263747}body.dark .actionbutton{background:#263747;color:#e6edf3}
-html{padding-top:0!important}body{padding-top:0!important}.readerbar{top:0!important}.reading{padding-top:24px}.readerbar.hidden{top:0!important}
-.danger-confirm{background:#bd3434;border-color:#bd3434;color:white}</style></head><body><div id="app"></div><script>
+html{padding-top:max(env(safe-area-inset-top,0px),32px)!important}body{padding-top:0!important}.readerbar{top:0!important}.reading{padding-top:24px}.readerbar.hidden{top:0!important}
+</style></head><body><div id="app"></div><script>
 'use strict';
-const APP_VERSION='2.5.0';
+const APP_VERSION='2.5.1';
 const KEY='pouch_articles_v1',PREF='pouch_preferences_v1';
 let articles=load(KEY,[]),prefs=load(PREF,{theme:'light',font:17}),filter='inbox',current=null,dialog=null,barHidden=false,pressTimer=null,pressStart=null,suppressClick=false,progressTimer=null;
 function load(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}}
@@ -68,6 +68,48 @@ function articleExtractor(){
    if(/^H[1-6]$/.test(e.tagName)&&(t.toLowerCase()===title.toLowerCase()||title.toLowerCase().startsWith(t.toLowerCase())&&t.length>35))e.remove();
    else if(e.matches('p,div')&&t.length<170&&/^(affiliate links|we may earn a commission|read more:|advertisement|sign up for our newsletter)/i.test(t))e.remove();
   }
+  // Generic discussion cleanup: detect discussion widgets and remove the entire
+  // section, including replies, timestamps, usernames and comment navigation.
+  const discussionLabel=/^(reader\s+)?comments?(?:\s*\(\d+\))?$|^reader\s+comments$|^leave\s+a\s+reply$|^post\s+(your\s+)?comment$|^read\s+all\s+comments(?:\s*\(\d+\))?$/i;
+  const discussionMarker=/(^|[\s_-])(comments?|discussion|replies|reply-list|comment-list|comment-thread|user-comments|reader-comments|respond)([\s_-]|$)/i;
+  const markers=[...copy.querySelectorAll('*')];
+  for(const e of markers){
+   if(!e.isConnected)continue;
+   const cls=typeof e.className==='string'?e.className:'';
+   const id=e.id||'';
+   const role=e.getAttribute('aria-label')||'';
+   if(discussionMarker.test(cls+' '+id+' '+role)){
+    // Keep article-body wrappers that happen to contain a comment-related word.
+    const paras=e.querySelectorAll('p').length;
+    if(paras<12 || e.matches('section,aside,ul,ol')){e.remove();continue}
+   }
+  }
+  // A discussion heading generally marks the end of editorial article content.
+  // Remove it and all following siblings in the same article container.
+  const headings=[...copy.querySelectorAll('h2,h3,h4,h5,strong')];
+  for(const h of headings){
+   if(!h.isConnected||!discussionLabel.test(cleanText(h.textContent)))continue;
+   let block=h.closest('section,article')||h;
+   // Avoid selecting the entire article itself.
+   if(block===copy||block.querySelectorAll('p').length>10)block=h;
+   let cursor=block;
+   while(cursor&&cursor!==copy){
+    let next=cursor.nextElementSibling;
+    while(next){const n=next.nextElementSibling;next.remove();next=n}
+    cursor=cursor.parentElement;
+   }
+   block.remove();
+   break;
+  }
+  // Remove standalone comment links and short comment-only lists, without
+  // filtering normal article links or paragraphs.
+  for(const a of copy.querySelectorAll('a')){
+   const label=cleanText(a.textContent);
+   if(discussionLabel.test(label)||/^(reply|view\s+replies|post\s+your\s+comment)$/i.test(label)){
+    const li=a.closest('li');
+    if(li&&cleanText(li.textContent).length<100)li.remove();else a.remove();
+   }
+  }
   let text=cleanText(copy.innerText);
   if(text.length<80)throw Error('No substantial article body');
   return JSON.stringify({title,author,image:hero,site:location.hostname,html:copy.innerHTML,text});
@@ -79,24 +121,7 @@ window.receiveSharedUrls=urls=>{if(Array.isArray(urls))urls.forEach(u=>add(u))};
 window.captureComplete=(url,data)=>{let a=articles.find(x=>x.url===url);if(!a)return;try{let r=JSON.parse(data);if(r.error||!r.text||r.text.length<80)throw Error('No article');Object.assign(a,{title:r.title||a.title,author:r.author||'',image:r.image||'',html:r.html||'',text:r.text,site:r.site||a.site,state:'saved',recapturing:false})}catch{a.state='failed';a.recapturing=false}save();render()};
 window.captureFailed=url=>{let a=articles.find(x=>x.url===url);if(a){a.state='failed';a.recapturing=false;save();render()}};
 function update(url,key,val){let a=articles.find(x=>x.url===url);if(a){a[key]=val;save();render()}}
-function remove(url){
- const article=articles.find(a=>a.url===url);
- if(!article)return;
- // A custom confirmation avoids Android WebView confirm() being blocked or obscured.
- closeModal();
- modal(`<h2>Delete article?</h2><p class="hint">Permanently remove <strong>${esc(article.title)}</strong> from Pouch? This cannot be undone.</p><div class="buttons"><button class="btn" onclick="closeModal()">Cancel</button><button class="primary danger-confirm" onclick="confirmDelete(decodeURIComponent('${encodeURIComponent(url)}'))">Delete permanently</button></div>`);
-}
-function confirmDelete(url){
- const before=articles.length;
- articles=articles.filter(a=>a.url!==url);
- if(current===url)current=null;
- closeModal();
- save();
- filter='inbox';
- render();
- if(articles.length<before)toast('Article deleted permanently');
-}
-
+function remove(url){let a=articles.find(x=>x.url===url);if(!a||!confirm('Permanently delete this article?'))return;articles=articles.filter(x=>x.url!==url);if(current===url)current=null;closeModal();save();render();toast('Article permanently deleted')}
 function openArticle(url){let a=articles.find(x=>x.url===url);if(!a)return;current=url;if(!a.read)a.lastRead=Date.now();a.read=true;barHidden=false;save();render();requestAnimationFrame(()=>{const height=Math.max(0,document.documentElement.scrollHeight-innerHeight);scrollTo(0,Math.round(height*(a.progress||0)/100))})}
 function safeHTML(html){let d=new DOMParser().parseFromString(html,'text/html');d.querySelectorAll('script,style,iframe,object,embed,form,link,meta,base,svg,button').forEach(e=>e.remove());d.querySelectorAll('*').forEach(e=>{for(let a of [...e.attributes]){let n=a.name.toLowerCase(),v=a.value.trim();if(n.startsWith('on')||['style','srcdoc','srcset','ping','action','formaction'].includes(n)||(['href','src'].includes(n)&&!/^https?:\/\//i.test(v)))e.removeAttribute(a.name)}});return d.body.innerHTML}
 const ICONS={stats:'<svg viewBox="0 0 24 24"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg>',settings:'<svg viewBox="0 0 24 24"><path d="M10 2h4l.6 2.5 2 1.1 2.5-.8 2 3.5-1.9 1.8v2.3l1.9 1.8-2 3.5-2.5-.8-2 1.1L14 22h-4l-.6-2.5-2-1.1-2.5.8-2-3.5 1.9-1.8v-2.3L2.9 9.8l2-3.5 2.5.8 2-1.1z"/><circle cx="12" cy="12" r="3"/></svg>',plus:'<svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>'};
