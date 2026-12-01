@@ -6,12 +6,14 @@ import android.webkit.*;
 import android.content.*;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Build;
-import android.view.View;
-import android.view.WindowInsets;
-import android.view.WindowManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
-import android.widget.FrameLayout;
+import android.graphics.Picture;
+import android.provider.MediaStore;
+import android.content.ContentValues;
+import android.os.Environment;
+import android.widget.Toast;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
 import org.json.*;
@@ -30,35 +32,9 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
-        // The WebView lives inside a native inset-aware container. This prevents
-        // both the reader and its hidden toolbar from drawing under system bars.
-        getWindow().setStatusBarColor(Color.rgb(248, 250, 252));
-        getWindow().setNavigationBarColor(Color.rgb(248, 250, 252));
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-        } else {
-            getWindow().setFlags(0, WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        }
-        FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(Color.rgb(248, 250, 252));
-        frame.setOnApplyWindowInsetsListener((v, insets) -> {
-            int top, bottom;
-            if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
-                top = bars.top;
-                bottom = bars.bottom;
-            } else {
-                top = insets.getSystemWindowInsetTop();
-                bottom = insets.getSystemWindowInsetBottom();
-            }
-            v.setPadding(0, top, 0, bottom);
-            return insets;
-        });
+        WebView.enableSlowWholeDocumentDraw();
         ui = new WebView(this);
-        frame.addView(ui, new FrameLayout.LayoutParams(-1, -1));
-        setContentView(frame);
-        frame.requestApplyInsets();
+        setContentView(ui);
         ui.getSettings().setJavaScriptEnabled(true);
         ui.getSettings().setDomStorageEnabled(true);
         ui.getSettings().setAllowFileAccess(false);
@@ -178,7 +154,47 @@ public class MainActivity extends Activity {
         });
         view.loadUrl(job[0]);
     }
+    private void exportArticlePng() {
+        Toast.makeText(this, "Preparing article PNG...", Toast.LENGTH_SHORT).show();
+        handler.postDelayed(() -> {
+            try {
+                Picture pic = ui.capturePicture();
+                if (pic == null || pic.getWidth() <= 0 || pic.getHeight() <= 0) throw new IOException("Empty page");
+                int width = Math.min(1600, Math.max(1, ui.getWidth()));
+                float scale = (float) width / pic.getWidth();
+                int height = (int) Math.ceil(pic.getHeight() * scale);
+                if (height <= 0 || height > 16000 || (long)width * height > 16000000L)
+                    throw new IOException("Article too long for a single PNG");
+                Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                try {
+                    Canvas canvas = new Canvas(bitmap);
+                    canvas.drawColor(Color.WHITE);
+                    canvas.scale(scale, scale);
+                    pic.draw(canvas);
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Images.Media.DISPLAY_NAME, "Pouch-article-" + System.currentTimeMillis() + ".png");
+                    values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                    values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Pouch");
+                    values.put(MediaStore.Images.Media.IS_PENDING, 1);
+                    android.net.Uri target = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                    if (target == null) throw new IOException("Cannot create file");
+                    boolean success = false;
+                    try (OutputStream out = getContentResolver().openOutputStream(target)) {
+                        if (out == null) throw new IOException("Cannot open file");
+                        success = bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+                    } finally { if (!success) getContentResolver().delete(target, null, null); }
+                    if (!success) throw new IOException("PNG encoding failed");
+                    values.clear(); values.put(MediaStore.Images.Media.IS_PENDING, 0);
+                    getContentResolver().update(target, values, null, null);
+                    Toast.makeText(this, "Saved to Pictures/Pouch", Toast.LENGTH_LONG).show();
+                } finally { bitmap.recycle(); }
+            } catch (Exception | OutOfMemoryError e) {
+                Toast.makeText(this, "PNG export failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }, 400);
+    }
     public class Bridge {
+        @JavascriptInterface public void exportArticlePng() { handler.post(() -> MainActivity.this.exportArticlePng()); }
         @JavascriptInterface public void captureWithScript(String url, String script) {
             handler.post(() -> {
                 try {
