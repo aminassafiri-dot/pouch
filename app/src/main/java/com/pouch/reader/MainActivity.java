@@ -6,6 +6,12 @@ import android.webkit.*;
 import android.content.*;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Build;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.graphics.Color;
+import android.widget.FrameLayout;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
 import org.json.*;
@@ -24,8 +30,35 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        // The WebView lives inside a native inset-aware container. This prevents
+        // both the reader and its hidden toolbar from drawing under system bars.
+        getWindow().setStatusBarColor(Color.rgb(248, 250, 252));
+        getWindow().setNavigationBarColor(Color.rgb(248, 250, 252));
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        } else {
+            getWindow().setFlags(0, WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        }
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(Color.rgb(248, 250, 252));
+        frame.setOnApplyWindowInsetsListener((v, insets) -> {
+            int top, bottom;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+                top = bars.top;
+                bottom = bars.bottom;
+            } else {
+                top = insets.getSystemWindowInsetTop();
+                bottom = insets.getSystemWindowInsetBottom();
+            }
+            v.setPadding(0, top, 0, bottom);
+            return insets;
+        });
         ui = new WebView(this);
-        setContentView(ui);
+        frame.addView(ui, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(frame);
+        frame.requestApplyInsets();
         ui.getSettings().setJavaScriptEnabled(true);
         ui.getSettings().setDomStorageEnabled(true);
         ui.getSettings().setAllowFileAccess(false);
