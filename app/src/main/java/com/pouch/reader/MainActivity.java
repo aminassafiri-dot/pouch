@@ -24,6 +24,7 @@ import java.util.ArrayDeque;
 import java.util.zip.ZipOutputStream;
 import java.util.zip.ZipEntry;
 import android.net.Uri;
+import android.widget.FrameLayout;
 
 public class MainActivity extends Activity {
     private WebView ui, extractor;
@@ -231,48 +232,148 @@ public class MainActivity extends Activity {
         zip.write(text.getBytes(StandardCharsets.UTF_8));
         zip.closeEntry();
     }
+    // Render each saved article in a dedicated WebView and capture sequential PNG
+    // segments. Work is serialized to avoid loading 10 pages into memory at once.
     private void exportDiagnosticsZip(String json) {
-        new Thread(() -> {
+        handler.post(() -> {
             try {
                 JSONObject payload = new JSONObject(json);
                 JSONArray list = payload.getJSONArray("articles");
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.Downloads.DISPLAY_NAME,"Pouch-Diagnostics-"+System.currentTimeMillis()+".zip");
-                values.put(MediaStore.Downloads.MIME_TYPE,"application/zip");
-                values.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS);
-                values.put(MediaStore.Downloads.IS_PENDING,1);
-                Uri uri=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
-                if(uri==null)throw new IOException("Cannot create ZIP");
-                boolean ok=false;
-                try(OutputStream output=getContentResolver().openOutputStream(uri);ZipOutputStream zip=new ZipOutputStream(output)) {
-                    zipText(zip,"manifest.json",json);
-                    for(int i=0;i<list.length();i++){
-                        JSONObject a=list.getJSONObject(i);
-                        String url=a.optString("url");
-                        String prefix=String.format(java.util.Locale.ROOT,"article-%02d/",i+1);
-                        zipText(zip,prefix+"url.txt",url);
-                        zipText(zip,prefix+"cleaned.html",a.optString("html"));
-                        zipText(zip,prefix+"extracted-text.txt",a.optString("text"));
-                        zipText(zip,prefix+"diagnostics.json",a.optJSONObject("diagnostics")!=null?a.getJSONObject("diagnostics").toString(2):"{}");
-                        String key=diagnosticKey(url);
-                        for(String suffix:new String[]{".html","-extracted.html","-custom.html"}){
-                            File f=new File(diagnosticDir(),key+suffix);
-                            if(f.exists()){
-                                zip.putNextEntry(new ZipEntry(prefix+(suffix.equals(".html")?"original.html":suffix.equals("-extracted.html")?"readability.html":"custom-extraction.html")));
-                                try(InputStream in=new FileInputStream(f)){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)zip.write(buf,0,n);}
-                                zip.closeEntry();
-                            }
-                        }
-                        // Screenshot of the current article, if previously saved using PNG export,
-                        // is not automatically available in private storage.
-                        zipText(zip,prefix+"screenshot-status.txt","Automatic per-article screenshot capture not available in this build. Use PNG export for individual articles.");
+                File dir = new File(getCacheDir(), "pouch-export-" + System.currentTimeMillis());
+                dir.mkdirs();
+                captureDiagnosticArticle(payload, list, 0, dir);
+            } catch (Exception e) {
+                Toast.makeText(this, "Diagnostics failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+    private void captureDiagnosticArticle(JSONObject payload, JSONArray list, int index, File dir) {
+        if (index >= list.length()) {
+            new Thread(() -> writeDiagnosticZip(payload, list, dir)).start();
+            return;
+        }
+        try {
+            JSONObject a = list.getJSONObject(index);
+            String html = a.optString("html", "");
+            if (html.isEmpty()) {
+                captureDiagnosticArticle(payload, list, index + 1, dir);
+                return;
+            }
+            WebView render = new WebView(this);
+            render.getSettings().setJavaScriptEnabled(false);
+            render.getSettings().setBlockNetworkLoads(false);
+            render.getSettings().setLoadsImagesAutomatically(true);
+            // Keep this renderer attached and laid out but outside the visible screen.
+            FrameLayout parent = (FrameLayout) ui.getParent();
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                Math.max(320, ui.getWidth()), Math.max(640, ui.getHeight()));
+            render.setTranslationX(10000f);
+            parent.addView(render, lp);
+            final boolean[] finished = {false};
+            Runnable complete = () -> {
+                if (finished[0]) return;
+                finished[0] = true;
+                try { saveScreenshotSegments(render, dir, index); }
+                catch (Exception | OutOfMemoryError e) {
+                    try (FileOutputStream out = new FileOutputStream(new File(dir, "article-" + index + "-error.txt"))) {
+                        out.write(String.valueOf(e).getBytes(StandardCharsets.UTF_8));
+                    } catch (Exception ignored) {}
+                }
+                parent.removeView(render);
+                render.destroy();
+                captureDiagnosticArticle(payload, list, index + 1, dir);
+            };
+            render.setWebViewClient(new WebViewClient() {
+                @Override public void onPageFinished(WebView v, String url) {
+                    handler.postDelayed(complete, 1500);
+                }
+            });
+            handler.postDelayed(complete, 12000);
+            String document = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>body{font-family:Georgia,serif;font-size:17px;line-height:1.6;margin:18px;color:#192839;background:white}img{max-width:100%;height:auto}figure{margin:1em 0}table{max-width:100%;display:block;overflow:auto}h1,h2,h3{line-height:1.3}</style></head><body><h1>" + android.text.TextUtils.htmlEncode(a.optString("title")) + "</h1>" + html + "</body></html>";
+            render.loadDataWithBaseURL("https://appassets.androidplatform.net/", document, "text/html", "UTF-8", null);
+        } catch (Exception e) {
+            captureDiagnosticArticle(payload, list, index + 1, dir);
+        }
+    }
+    private void saveScreenshotSegments(WebView render, File dir, int index) throws IOException {
+        Picture pic = render.capturePicture();
+        if (pic == null || pic.getWidth() <= 0 || pic.getHeight() <= 0)
+            throw new IOException("WebView returned empty picture");
+        int width = Math.min(1080, Math.max(320, render.getWidth()));
+        float scale = (float) width / pic.getWidth();
+        int fullHeight = (int) Math.ceil(pic.getHeight() * scale);
+        if (fullHeight <= 0) throw new IOException("Empty rendered article");
+        if (fullHeight > 80000) throw new IOException("Article exceeds 80000px safety limit");
+        int segmentHeight = 2500;
+        for (int y = 0, part = 1; y < fullHeight; y += segmentHeight, part++) {
+            int h = Math.min(segmentHeight, fullHeight - y);
+            Bitmap bmp = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888);
+            try {
+                Canvas canvas = new Canvas(bmp);
+                canvas.drawColor(Color.WHITE);
+                canvas.translate(0, -y);
+                canvas.scale(scale, scale);
+                pic.draw(canvas);
+                File out = new File(dir, "article-" + index + "-part-" + String.format(java.util.Locale.ROOT, "%03d", part) + ".png");
+                try (FileOutputStream stream = new FileOutputStream(out)) {
+                    if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, stream)) throw new IOException("PNG encode failed");
+                }
+            } finally { bmp.recycle(); }
+        }
+    }
+    private void writeDiagnosticZip(JSONObject payload, JSONArray list, File dir) {
+        Uri uri = null;
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, "Pouch-Diagnostics-" + System.currentTimeMillis() + ".zip");
+            values.put(MediaStore.Downloads.MIME_TYPE, "application/zip");
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new IOException("Cannot create ZIP");
+            try (OutputStream output = getContentResolver().openOutputStream(uri);
+                 ZipOutputStream zip = new ZipOutputStream(output)) {
+                zipText(zip, "manifest.json", payload.toString(2));
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject a = list.getJSONObject(i);
+                    String url = a.optString("url");
+                    String prefix = String.format(java.util.Locale.ROOT, "article-%02d/", i + 1);
+                    zipText(zip, prefix + "url.txt", url);
+                    zipText(zip, prefix + "cleaned.html", a.optString("html"));
+                    zipText(zip, prefix + "extracted-text.txt", a.optString("text"));
+                    zipText(zip, prefix + "diagnostics.json", a.optJSONObject("diagnostics") != null ? a.getJSONObject("diagnostics").toString(2) : "{}");
+                    String key = diagnosticKey(url);
+                    for (String suffix : new String[]{".html", "-extracted.html", "-custom.html"}) {
+                        File f = new File(diagnosticDir(), key + suffix);
+                        if (!f.exists()) continue;
+                        String name = suffix.equals(".html") ? "original.html" : suffix.equals("-extracted.html") ? "readability.html" : "custom-extraction.html";
+                        addZipFile(zip, prefix + name, f);
                     }
-                    ok=true;
-                }finally{if(!ok)getContentResolver().delete(uri,null,null);}
-                values.clear();values.put(MediaStore.Downloads.IS_PENDING,0);getContentResolver().update(uri,values,null,null);
-                handler.post(()->Toast.makeText(this,"Diagnostic ZIP saved to Downloads",Toast.LENGTH_LONG).show());
-            }catch(Exception e){handler.post(()->Toast.makeText(this,"Diagnostic export failed: "+e.getMessage(),Toast.LENGTH_LONG).show());}
-        }).start();
+                    final int articleIndex = i;
+                    File[] captures = dir.listFiles((d, name) -> name.startsWith("article-" + articleIndex + "-"));
+                    if (captures != null) {
+                        java.util.Arrays.sort(captures, java.util.Comparator.comparing(File::getName));
+                        for (File f : captures) addZipFile(zip, prefix + f.getName().substring(("article-" + i + "-").length()), f);
+                    }
+                }
+            }
+            values.clear(); values.put(MediaStore.Downloads.IS_PENDING, 0);
+            getContentResolver().update(uri, values, null, null);
+            handler.post(() -> Toast.makeText(this, "Diagnostics ZIP saved to Downloads", Toast.LENGTH_LONG).show());
+        } catch (Exception e) {
+            if (uri != null) getContentResolver().delete(uri, null, null);
+            handler.post(() -> Toast.makeText(this, "Diagnostic export failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+        } finally {
+            File[] files = dir.listFiles(); if (files != null) for (File f : files) f.delete(); dir.delete();
+        }
+    }
+    private void addZipFile(ZipOutputStream zip, String name, File f) throws IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) != -1) zip.write(buf, 0, n);
+        }
+        zip.closeEntry();
     }
     public class Bridge {
         @JavascriptInterface public void saveRawCapture(String url,String raw,String extracted,String custom){MainActivity.this.saveRawCapture(url,raw,extracted,custom);}
