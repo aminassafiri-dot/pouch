@@ -21,6 +21,9 @@ import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.zip.ZipOutputStream;
+import java.util.zip.ZipEntry;
+import android.net.Uri;
 
 public class MainActivity extends Activity {
     private WebView ui, extractor;
@@ -193,14 +196,94 @@ public class MainActivity extends Activity {
             }
         }, 400);
     }
+    private File diagnosticDir() {
+        File f = new File(getFilesDir(), "diagnostic-captures");
+        f.mkdirs();
+        return f;
+    }
+    private String diagnosticKey(String url) {
+        try {
+            byte[] bytes = java.security.MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (byte x : bytes) b.append(String.format(java.util.Locale.ROOT, "%02x", x & 255));
+            return b.toString();
+        } catch (Exception e) { return Integer.toHexString(url.hashCode()); }
+    }
+    private void saveRawCapture(String url, String raw, String extracted, String custom) {
+        new Thread(() -> {
+            try {
+                String key = diagnosticKey(url);
+                String clipped = raw.length() > 4000000 ? raw.substring(0,4000000) : raw;
+                try (FileOutputStream o = new FileOutputStream(new File(diagnosticDir(),key+".html"))) {
+                    o.write(clipped.getBytes(StandardCharsets.UTF_8));
+                }
+                try (FileOutputStream o = new FileOutputStream(new File(diagnosticDir(),key+"-extracted.html"))) {
+                    o.write(extracted.getBytes(StandardCharsets.UTF_8));
+                }
+                try (FileOutputStream o = new FileOutputStream(new File(diagnosticDir(),key+"-custom.html"))) {
+                    o.write(custom.getBytes(StandardCharsets.UTF_8));
+                }
+            } catch (Exception ignored) {}
+        }).start();
+    }
+    private void zipText(ZipOutputStream zip, String name, String text) throws IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(text.getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
+    }
+    private void exportDiagnosticsZip(String json) {
+        new Thread(() -> {
+            try {
+                JSONObject payload = new JSONObject(json);
+                JSONArray list = payload.getJSONArray("articles");
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME,"Pouch-Diagnostics-"+System.currentTimeMillis()+".zip");
+                values.put(MediaStore.Downloads.MIME_TYPE,"application/zip");
+                values.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS);
+                values.put(MediaStore.Downloads.IS_PENDING,1);
+                Uri uri=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+                if(uri==null)throw new IOException("Cannot create ZIP");
+                boolean ok=false;
+                try(OutputStream output=getContentResolver().openOutputStream(uri);ZipOutputStream zip=new ZipOutputStream(output)) {
+                    zipText(zip,"manifest.json",json);
+                    for(int i=0;i<list.length();i++){
+                        JSONObject a=list.getJSONObject(i);
+                        String url=a.optString("url");
+                        String prefix=String.format(java.util.Locale.ROOT,"article-%02d/",i+1);
+                        zipText(zip,prefix+"url.txt",url);
+                        zipText(zip,prefix+"cleaned.html",a.optString("html"));
+                        zipText(zip,prefix+"extracted-text.txt",a.optString("text"));
+                        zipText(zip,prefix+"diagnostics.json",a.optJSONObject("diagnostics")!=null?a.getJSONObject("diagnostics").toString(2):"{}");
+                        String key=diagnosticKey(url);
+                        for(String suffix:new String[]{".html","-extracted.html","-custom.html"}){
+                            File f=new File(diagnosticDir(),key+suffix);
+                            if(f.exists()){
+                                zip.putNextEntry(new ZipEntry(prefix+(suffix.equals(".html")?"original.html":suffix.equals("-extracted.html")?"readability.html":"custom-extraction.html")));
+                                try(InputStream in=new FileInputStream(f)){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)zip.write(buf,0,n);}
+                                zip.closeEntry();
+                            }
+                        }
+                        // Screenshot of the current article, if previously saved using PNG export,
+                        // is not automatically available in private storage.
+                        zipText(zip,prefix+"screenshot-status.txt","Automatic per-article screenshot capture not available in this build. Use PNG export for individual articles.");
+                    }
+                    ok=true;
+                }finally{if(!ok)getContentResolver().delete(uri,null,null);}
+                values.clear();values.put(MediaStore.Downloads.IS_PENDING,0);getContentResolver().update(uri,values,null,null);
+                handler.post(()->Toast.makeText(this,"Diagnostic ZIP saved to Downloads",Toast.LENGTH_LONG).show());
+            }catch(Exception e){handler.post(()->Toast.makeText(this,"Diagnostic export failed: "+e.getMessage(),Toast.LENGTH_LONG).show());}
+        }).start();
+    }
     public class Bridge {
+        @JavascriptInterface public void saveRawCapture(String url,String raw,String extracted,String custom){MainActivity.this.saveRawCapture(url,raw,extracted,custom);}
+        @JavascriptInterface public void exportDiagnosticsZip(String json){MainActivity.this.exportDiagnosticsZip(json);}
         @JavascriptInterface public void exportArticlePng() { handler.post(() -> MainActivity.this.exportArticlePng()); }
         @JavascriptInterface public void captureWithScript(String url, String script) {
             handler.post(() -> {
                 try {
                     URL u = new URL(url);
                     if (!("https".equals(u.getProtocol()) || "http".equals(u.getProtocol()))) return;
-                    if (script == null || script.length() > 100000) return;
+                    if (script == null || script.length() > 600000) return;
                     captureQueue.add(new String[]{url, script});
                     if (!capturing) nextCapture();
                 } catch (Exception ignored) { }
