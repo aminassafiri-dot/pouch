@@ -12,9 +12,12 @@ html{padding-top:max(env(safe-area-inset-top,0px),32px)!important}body{padding-t
 .saved-highlight{background:#fff1a6!important;color:#192839!important;border-radius:3px}
 /* Pouch 3.2 gesture surfaces */
 .swipe-shell{position:relative;overflow:hidden;background:transparent}.swipe-back{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-start;padding:0 22px;color:white;background:#f7dada;transition:background-color .1s}.swipe-back.archive,.swipe-back.unarchive{justify-content:flex-end;background:#d9f2e3}.swipe-back.delete.armed{background:#ba2929}.swipe-back.archive.armed,.swipe-back.unarchive.armed{background:#167b51}.swipe-action{font-size:27px;opacity:0}.swipe-shell .article-row{position:relative;z-index:1;will-change:transform;touch-action:pan-y;transition:none}.swipe-shell .article-row.swipe-delete,.swipe-shell .article-row.swipe-archive{background:inherit;border:0}.appearance-panel{position:sticky;top:52px;z-index:6;background:#f8fafc;padding:12px 16px;border-bottom:1px solid #dce5e8;box-shadow:0 8px 15px #0002}.appearance-heading,.appearance-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:7px 0}.appearance-row span{flex:1}.appearance-row .selected{background:#218a75;color:white}.appearance-panel label{display:block;font-size:13px}.appearance-panel .field{margin:5px 0}.highlights-view{padding:8px 18px}.highlight-delete{font-size:12px;margin-top:8px}.reading{user-select:text!important;-webkit-user-select:text!important}#pull-recapture{position:fixed;top:55px;left:20%;right:20%;z-index:9;border-radius:16px;padding:10px;transition:opacity .1s,transform .1s}#recapture-confirm{position:fixed;top:70px;left:15%;width:70%;z-index:11;border-radius:12px;background:#f8fafc;padding:12px;display:flex;gap:10px;box-shadow:0 4px 20px #0003}#recapture-confirm[hidden],#highlight-action[hidden]{display:none!important}#recapture-confirm button{flex:1;border:0;border-radius:8px;background:#218a75;color:white;padding:12px;font-weight:700}#recapture-confirm button:last-child{background:#dce6e8;color:#263a4d}#highlight-action{position:fixed;bottom:25px;left:25%;width:50%;z-index:12;border:0;border-radius:20px;background:#218a75;color:white;padding:12px;font-weight:700}body.dark .appearance-panel{background:#152331;color:white}mark.saved-highlight{background:#ffe58a;color:#17293a}
+
+/* Pouch 3.3 touch tracking */
+.swipe-back{display:block;padding:0;transition:none}.swipe-action{position:absolute;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:32px;height:32px;font:500 32px/1 system-ui;color:#fff}.swipe-action svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.swipe-shell .article-row{transition:none;touch-action:pan-y}.appearance-panel{padding:9px 15px 5px}.appearance-heading{display:none}.appearance-row{display:grid;grid-template-columns:minmax(90px,1fr) 38px 50px 38px;gap:8px;margin:7px 0;align-items:center}.appearance-row .btn{width:38px;min-width:38px;text-align:center;padding:7px 0}.appearance-row strong{text-align:center;font-size:13px}.appearance-row.font-row{grid-template-columns:minmax(90px,1fr) minmax(150px,2fr)}.appearance-row.font-row .field{width:100%;margin:0;padding:8px;font-size:14px}.appearance-row span,.appearance-row.font-row span{font-size:14px}.appearance-handle{width:38px;height:4px;border-radius:4px;background:#aab8bf;margin:10px auto 3px}#pull-recapture{position:absolute;top:0;left:0;right:0;margin:0;padding:0;border-radius:0;background:#d9f2e3;color:#167b51;opacity:0;pointer-events:none;overflow:hidden;transform:none!important;z-index:3;display:block;text-align:center}#pull-recapture.armed{background:#167b51;color:white}#pull-recapture svg{position:absolute;left:50%;top:var(--pull-center,30px);transform:translate(-50%,-50%);width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.reader{position:relative;overflow:hidden}body.dark .appearance-panel{background:#152331}.reading{touch-action:pan-y}
 </style></head><body><div id="app"></div><script>
 'use strict';
-const APP_VERSION='3.2.0';
+const APP_VERSION='3.3.0';
 const DEFAULT_UPDATE_URL='https://aminassafiri-dot.github.io/pouch/index.html';
 const KEY='pouch_articles_v1',PREF='pouch_preferences_v1';
 let articles=load(KEY,[]),prefs=load(PREF,{theme:'light',font:17,line:1.6,family:'Georgia'}),filter='inbox',current=null,dialog=null,barHidden=false,pressTimer=null,pressStart=null,suppressClick=false,progressTimer=null,undoDelete=null,activeGesture=null,captureAttempts={};
@@ -248,7 +251,7 @@ function render(){
  document.body.classList.toggle('dark',prefs.theme==='dark');const root=document.getElementById('app');
  if(current){const a=articles.find(x=>x.url===current);if(!a){current=null;return render()}
  let body=safeHTML(cleanArticleHTML(a.html||''));if(a.highlights?.length)body=applySavedHighlights(body,a.highlights);let imgs=[...new DOMParser().parseFromString(body,'text/html').querySelectorAll('img')].map(x=>x.src);let hero=a.image&&!imgs.includes(a.image)?`<img class="hero" src="${esc(a.image)}" alt="">`:'';
- root.innerHTML=`<div class="reader"><div class="readerbar ${barHidden?'hidden':''}"><button class="btn" onclick="goBack()">‹ Back</button><div class="fonttools"><button class="btn" onclick="readerOptions()" aria-label="Reading settings">Aa</button><button class="btn" aria-label="Save entire article as PNG" onclick="exportArticlePng()">PNG ↓</button></div></div><div id="pull-recapture">↓ Pull to recapture</div><div id="recapture-confirm" hidden><button onclick="recapture();document.getElementById('recapture-confirm').hidden=true">↻ Recapture</button><button onclick="document.getElementById('recapture-confirm').hidden=true">Cancel</button></div><button id="highlight-action" hidden onclick="saveHighlight()">Highlight selected text</button><div class="reading" onclick="toggleReaderBar(event)" style="font-size:${prefs.font}px;line-height:${prefs.line||1.6};font-family:${esc(prefs.family||'Georgia')}"><h1>${esc(a.title)}</h1><div class="reader-meta">${esc(a.site)} · ${readingTime(a)} min read${a.author?' · '+esc(a.author):''} · <span id="reading-progress">${a.progress||0}% read</span></div>${hero}${a.state==='queued'?'<p>'+esc(a.captureStage||'Capturing article…')+'</p>':a.state==='failed'?'<p>Could not extract this article. Pull down from the top to retry after the cooldown.</p>':body||'<p>No article content yet.</p>'}<p class="original"><a href="${esc(a.url)}">Open original article ↗</a></p><button class="archive-bottom" onclick="archiveCurrent()">Archive article</button></div></div>`;setTimeout(enableReaderGestures,0);return;
+ root.innerHTML=`<div class="reader"><div class="readerbar ${barHidden?'hidden':''}"><button class="btn" onclick="goBack()">‹ Back</button><div class="fonttools"><button class="btn" aria-label="Save entire article as PNG" onclick="exportArticlePng()">PNG ↓</button><button class="btn" onclick="readerOptions()" aria-label="Reading settings">Aa</button></div></div><div id="pull-recapture">↓ Pull to recapture</div><button id="highlight-action" hidden onclick="saveHighlight()">Highlight selected text</button><div class="reading" onclick="toggleReaderBar(event)" style="font-size:${prefs.font}px;line-height:${prefs.line||1.6};font-family:${esc(prefs.family||'Georgia')}"><h1>${esc(a.title)}</h1><div class="reader-meta">${esc(a.site)} · ${readingTime(a)} min read${a.author?' · '+esc(a.author):''} · <span id="reading-progress">${a.progress||0}% read</span></div>${hero}${a.state==='queued'?'<p>'+esc(a.captureStage||'Capturing article…')+'</p>':a.state==='failed'?'<p>Could not extract this article. Pull down from the top to retry after the cooldown.</p>':body||'<p>No article content yet.</p>'}<p class="original"><a href="${esc(a.url)}">Open original article ↗</a></p><button class="archive-bottom" onclick="archiveCurrent()">Archive article</button></div></div>`;setTimeout(enableReaderGestures,0);return;
  }
  const unread=articles.filter(a=>!a.archived).length;
  const list=articles.filter(a=>filter==='archive'?a.archived:!a.archived).sort((a,b)=>{if(filter!=='archive'){const pa=a.progress>0&&a.progress<100?1:0,pb=b.progress>0&&b.progress<100?1:0;if(pa!==pb)return pb-pa;}return b.added-a.added});
@@ -262,12 +265,12 @@ function render(){
   const paint=x=>{
     const right=x>0,action=right?'delete':archived?'unarchive':'archive';
     const active=Math.abs(x)>=threshold;
-    back.className='swipe-back '+action+(active?' armed':'');
-    back.querySelector('.swipe-action').textContent=right?'🗑':archived?'↥':'⇩';
-    back.querySelector('.swipe-action').style.opacity=Math.min(1,Math.abs(x)/45);
+    back.className='swipe-back '+action+(active?' armed':'');back.style.backgroundColor=right?(active?'#b7222b':'#f7dada'):(active?'#167b51':'#d9f2e3');
+    back.querySelector('.swipe-action').innerHTML=right?'×':archived?'<svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6M5 19h14"/></svg>':'<svg viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6M5 5h14"/></svg>';
+    const glyph=back.querySelector('.swipe-action');glyph.style.opacity=Math.min(1,Math.abs(x)/30);glyph.style.left=right?Math.abs(x)/2+'px':'auto';glyph.style.right=right?'auto':Math.abs(x)/2+'px';glyph.style.transform=right?'translate(-50%,-50%)':'translate(50%,-50%)';glyph.style.color=active?'#fff':right?'#a52b34':'#176b4b';
     row.style.transition='none';row.style.transform=`translate3d(${x}px,0,0)`;
   };
-  const reset=()=>{row.style.transition='transform 180ms cubic-bezier(.2,.8,.2,1)';row.style.transform='translate3d(0,0,0)';back.className='swipe-back'};
+  const reset=()=>{row.style.transition='transform 180ms cubic-bezier(.2,.8,.2,1)';row.style.transform='translate3d(0,0,0)';back.className='swipe-back';back.style.backgroundColor=''};
   row.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;x0=e.clientX;y0=e.clientY;dx=0;tracking=true;claimed=false;ignoreClick=false});
   row.addEventListener('pointermove',e=>{
     if(!tracking)return;const x=e.clientX-x0,y=e.clientY-y0;
@@ -299,7 +302,7 @@ window.addEventListener('pagehide',()=>{recordProgress();save()});
 function readerOptions(){
  let panel=document.getElementById('appearance-panel');if(panel){panel.remove();return}
  panel=document.createElement('section');panel.id='appearance-panel';panel.className='appearance-panel';
- panel.innerHTML=`<div class="appearance-heading"><strong>Reading appearance</strong><button id="appearance-close" class="btn">Done</button></div><label>Font <select id="reader-family" class="field"><option value="Georgia">Serif</option><option value="system-ui">Sans serif</option><option value="monospace">Monospace</option></select></label><div class="appearance-row"><span>Font size</span><button class="btn" id="font-minus">−</button><strong id="font-value"></strong><button class="btn" id="font-plus">+</button></div><div class="appearance-row"><span>Line spacing</span><button class="btn" id="line-minus">−</button><strong id="line-value"></strong><button class="btn" id="line-plus">+</button></div><div class="appearance-row"><span>Theme</span><button class="btn" id="theme-light">Light</button><button class="btn" id="theme-dark">Dark</button></div>`;
+ panel.innerHTML=`<div class="appearance-row font-row"><span>Font</span><select id="reader-family" class="field"><option value="Georgia">Serif</option><option value="system-ui">Sans serif</option><option value="monospace">Monospace</option></select></div><div class="appearance-row"><span>Font size</span><button class="btn" id="font-minus">−</button><strong id="font-value"></strong><button class="btn" id="font-plus">+</button></div><div class="appearance-row"><span>Line spacing</span><button class="btn" id="line-minus">−</button><strong id="line-value"></strong><button class="btn" id="line-plus">+</button></div><div class="appearance-row"><span>Theme</span><button class="btn" id="theme-light">Light</button><button class="btn" id="theme-dark">Dark</button></div><div class="appearance-handle" aria-label="Swipe up to close"></div>`;
  document.querySelector('.readerbar').insertAdjacentElement('afterend',panel);
  const apply=()=>{
   const reading=document.querySelector('.reading');reading.style.fontSize=prefs.font+'px';reading.style.lineHeight=prefs.line||1.6;reading.style.fontFamily=prefs.family||'Georgia';
@@ -315,7 +318,7 @@ function readerOptions(){
  document.getElementById('line-minus').onclick=()=>{prefs.line=Math.max(1.2,Math.round(((prefs.line||1.6)-.1)*10)/10);apply()};
  document.getElementById('line-plus').onclick=()=>{prefs.line=Math.min(2.2,Math.round(((prefs.line||1.6)+.1)*10)/10);apply()};
  for(const theme of ['light','dark'])document.getElementById('theme-'+theme).onclick=()=>{prefs.theme=theme;apply()};
- document.getElementById('appearance-close').onclick=()=>panel.remove();apply();
+ let swipeStart=null;panel.addEventListener('touchstart',e=>{swipeStart=e.touches[0].clientY},{passive:true});panel.addEventListener('touchend',e=>{if(swipeStart!==null&&swipeStart-e.changedTouches[0].clientY>65)panel.remove();swipeStart=null},{passive:true});apply();
 }
 function highlightsMarkup(){
  const items=articles.flatMap(a=>(a.highlights||[]).map((h,i)=>({h,i,a}))).sort((x,y)=>y.h.date-x.h.date);
@@ -342,26 +345,23 @@ function saveHighlight(){
 }
 function enableReaderGestures(){
  const reading=document.querySelector('.reading');if(!reading)return;
- let startY=0,pull=0,armed=false;
  const indicator=document.getElementById('pull-recapture');
- reading.addEventListener('touchstart',e=>{startY=e.touches[0].clientY;pull=0;armed=false},{passive:true});
- reading.addEventListener('touchmove',e=>{
-  if(scrollY>5)return;pull=Math.max(0,e.touches[0].clientY-startY);
-  if(pull<12)return;armed=pull>=110;
-  indicator.style.opacity='1';indicator.style.transform='translateY('+Math.min(90,pull*.55)+'px)';
-  indicator.textContent=armed?'Release to review recapture':'↓ Pull down for recapture';
- },{passive:true});
- reading.addEventListener('touchend',()=>{
-  indicator.style.transform='';indicator.style.opacity='0';
-  if(armed){const button=document.getElementById('recapture-confirm');button.hidden=false;button.setAttribute('aria-label','Confirm or cancel recapture');}
- },{passive:true});
+ let startY=0,startX=0,pull=0,tracking=false,claimed=false;
+ const threshold=105,limit=145;
+ const reset=()=>{reading.style.transition='transform 180ms cubic-bezier(.2,.8,.2,1)';reading.style.transform='translate3d(0,0,0)';indicator.style.transition='opacity 180ms';indicator.style.opacity='0';indicator.classList.remove('armed')};
+ reading.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;if(scrollY>3||document.getElementById('appearance-panel'))return;startY=e.clientY;startX=e.clientX;pull=0;tracking=true;claimed=false});
+ reading.addEventListener('pointermove',e=>{
+  if(!tracking)return;const dy=e.clientY-startY,dx=e.clientX-startX;
+  if(!claimed){if(dy<7||Math.abs(dx)>Math.abs(dy)){if(dy< -10||Math.abs(dx)>12)tracking=false;return}claimed=true;reading.setPointerCapture(e.pointerId)}
+  pull=Math.max(0,Math.min(limit,dy));reading.style.transition='none';reading.style.transform=`translate3d(0,${pull}px,0)`;
+  indicator.style.transition='none';indicator.style.opacity='1';indicator.style.height=pull+'px';indicator.classList.toggle('armed',pull>=threshold);
+  indicator.innerHTML='<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>';
+  indicator.style.setProperty('--pull-center',Math.max(18,pull/2)+'px');
+ });
+ reading.addEventListener('pointerup',()=>{if(!tracking)return;tracking=false;const armed=pull>=threshold;reset();if(armed)recapture()});
+ reading.addEventListener('pointercancel',()=>{tracking=false;reset()});
  reading.addEventListener('contextmenu',e=>e.preventDefault());
- // Native text selection handles permit precise selection; provide a custom highlight action.
- reading.addEventListener('selectionchange',()=>{});
- document.onselectionchange=()=>{
-  if(!current)return;const sel=window.getSelection(),bar=document.getElementById('highlight-action');
-  if(bar)bar.hidden=!sel||sel.isCollapsed||!sel.toString().trim();
- };
+ document.onselectionchange=()=>{if(!current)return;const sel=window.getSelection(),bar=document.getElementById('highlight-action');if(bar)bar.hidden=!sel||sel.isCollapsed||!sel.toString().trim()};
 }
 function articleActions(url){let a=articles.find(x=>x.url===url);if(!a)return;modal(`<h2>Article options</h2><p class="hint">${esc(a.title)}</p><button class="field actionbutton" onclick="update(decodeURIComponent('${encodeURIComponent(url)}'),'archived',${!a.archived});closeModal()">${a.archived?'Unarchive':'Archive'}</button><button class="field actionbutton" onclick="closeModal();add(decodeURIComponent('${encodeURIComponent(url)}'),true)">Recapture</button><button class="field actionbutton danger" onclick="remove(decodeURIComponent('${encodeURIComponent(url)}'))">Delete permanently</button><div class="buttons"><button class="btn" onclick="closeModal()">Cancel</button></div>`)}
 function showStats(){const now=Date.now(),week=7*86400000;let read=articles.filter(a=>a.read),unread=articles.filter(a=>!a.archived);let weekly=[];for(let i=3;i>=0;i--){let end=now-i*week,start=end-week;weekly.push({label:i===0?'Last 7 days':`${(i+1)*7}–${i*7} days ago`,count:read.filter(a=>a.lastRead>=start&&a.lastRead<end).length})}modal(`<h2>Reading statistics</h2><div class="statgrid"><div><strong>${read.length}</strong><span>Read</span></div><div><strong>${unread.length}</strong><span>Unarchived</span></div><div><strong>${articles.filter(a=>a.archived).length}</strong><span>Archived</span></div></div><h3>Articles read per week</h3>${weekly.map(w=>`<div class="statline"><span>${w.label}</span><strong>${w.count}</strong></div>`).join('')}<p class="hint">Weekly history starts being recorded when articles are opened in this version. Previously read articles are included in the total but not assigned a week.</p><div class="buttons"><button class="btn" onclick="closeModal()">Close</button></div>`)}
