@@ -15,9 +15,12 @@ html{padding-top:max(env(safe-area-inset-top,0px),32px)!important}body{padding-t
 
 /* Pouch 3.3 touch tracking */
 .swipe-back{display:block;padding:0;transition:none}.swipe-action{position:absolute;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:32px;height:32px;font:500 32px/1 system-ui;color:#fff}.swipe-action svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.swipe-shell .article-row{transition:none;touch-action:pan-y}.appearance-panel{padding:9px 15px 5px}.appearance-heading{display:none}.appearance-row{display:grid;grid-template-columns:minmax(90px,1fr) 38px 50px 38px;gap:8px;margin:7px 0;align-items:center}.appearance-row .btn{width:38px;min-width:38px;text-align:center;padding:7px 0}.appearance-row strong{text-align:center;font-size:13px}.appearance-row.font-row{grid-template-columns:minmax(90px,1fr) minmax(150px,2fr)}.appearance-row.font-row .field{width:100%;margin:0;padding:8px;font-size:14px}.appearance-row span,.appearance-row.font-row span{font-size:14px}.appearance-handle{width:38px;height:4px;border-radius:4px;background:#aab8bf;margin:10px auto 3px}#pull-recapture{position:absolute;top:0;left:0;right:0;margin:0;padding:0;border-radius:0;background:#d9f2e3;color:#167b51;opacity:0;pointer-events:none;overflow:hidden;transform:none!important;z-index:3;display:block;text-align:center}#pull-recapture.armed{background:#167b51;color:white}#pull-recapture svg{position:absolute;left:50%;top:var(--pull-center,30px);transform:translate(-50%,-50%);width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.reader{position:relative;overflow:hidden}body.dark .appearance-panel{background:#152331}.reading{touch-action:pan-y}
+
+/* Pouch 3.4 fixes */
+#pull-recapture{position:absolute!important;top:50px!important;left:0!important;right:0!important;width:100%!important;height:0;opacity:1!important;display:block!important;z-index:8!important;background:#d9f2e3!important;pointer-events:none;overflow:hidden}#pull-recapture.armed{background:#167b51!important;color:white!important}#pull-recapture svg{display:block!important}.readerbar{z-index:10}.reading{touch-action:auto!important}.appearance-panel{z-index:12;touch-action:pan-y}.appearance-handle{width:54px;height:6px;padding:10px 0;background:transparent;position:relative;touch-action:none}.appearance-handle:after{content:'';display:block;position:absolute;top:9px;left:0;right:0;height:5px;background:#aab8bf;border-radius:6px}.appearance-row:last-of-type{grid-template-columns:minmax(90px,1fr) repeat(2,minmax(0,1fr));gap:8px}.appearance-row:last-of-type .btn{width:100%;min-width:0}.appearance-row:last-of-type span{grid-column:1}
 </style></head><body><div id="app"></div><script>
 'use strict';
-const APP_VERSION='3.3.0';
+const APP_VERSION='3.4.0';
 const DEFAULT_UPDATE_URL='https://aminassafiri-dot.github.io/pouch/index.html';
 const KEY='pouch_articles_v1',PREF='pouch_preferences_v1';
 let articles=load(KEY,[]),prefs=load(PREF,{theme:'light',font:17,line:1.6,family:'Georgia'}),filter='inbox',current=null,dialog=null,barHidden=false,pressTimer=null,pressStart=null,suppressClick=false,progressTimer=null,undoDelete=null,activeGesture=null,captureAttempts={};
@@ -318,7 +321,11 @@ function readerOptions(){
  document.getElementById('line-minus').onclick=()=>{prefs.line=Math.max(1.2,Math.round(((prefs.line||1.6)-.1)*10)/10);apply()};
  document.getElementById('line-plus').onclick=()=>{prefs.line=Math.min(2.2,Math.round(((prefs.line||1.6)+.1)*10)/10);apply()};
  for(const theme of ['light','dark'])document.getElementById('theme-'+theme).onclick=()=>{prefs.theme=theme;apply()};
- let swipeStart=null;panel.addEventListener('touchstart',e=>{swipeStart=e.touches[0].clientY},{passive:true});panel.addEventListener('touchend',e=>{if(swipeStart!==null&&swipeStart-e.changedTouches[0].clientY>65)panel.remove();swipeStart=null},{passive:true});apply();
+ let swipeStart=null;
+ const handle=panel.querySelector('.appearance-handle');
+ handle.addEventListener('touchstart',e=>{swipeStart=e.touches[0].clientY;e.stopPropagation()},{passive:true});
+ handle.addEventListener('touchmove',e=>{if(swipeStart!==null){e.preventDefault();e.stopPropagation()}},{passive:false});
+ handle.addEventListener('touchend',e=>{if(swipeStart!==null&&swipeStart-e.changedTouches[0].clientY>35)panel.remove();swipeStart=null;e.stopPropagation()},{passive:true});apply();
 }
 function highlightsMarkup(){
  const items=articles.flatMap(a=>(a.highlights||[]).map((h,i)=>({h,i,a}))).sort((x,y)=>y.h.date-x.h.date);
@@ -344,22 +351,30 @@ function saveHighlight(){
  save();selection.removeAllRanges();render();toast('Highlight saved');
 }
 function enableReaderGestures(){
- const reading=document.querySelector('.reading');if(!reading)return;
- const indicator=document.getElementById('pull-recapture');
+ const reader=document.querySelector('.reader'),reading=document.querySelector('.reading'),indicator=document.getElementById('pull-recapture');
+ if(!reader||!reading||!indicator)return;
  let startY=0,startX=0,pull=0,tracking=false,claimed=false;
- const threshold=105,limit=145;
- const reset=()=>{reading.style.transition='transform 180ms cubic-bezier(.2,.8,.2,1)';reading.style.transform='translate3d(0,0,0)';indicator.style.transition='opacity 180ms';indicator.style.opacity='0';indicator.classList.remove('armed')};
- reading.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;if(scrollY>3||document.getElementById('appearance-panel'))return;startY=e.clientY;startX=e.clientX;pull=0;tracking=true;claimed=false});
- reading.addEventListener('pointermove',e=>{
-  if(!tracking)return;const dy=e.clientY-startY,dx=e.clientX-startX;
-  if(!claimed){if(dy<7||Math.abs(dx)>Math.abs(dy)){if(dy< -10||Math.abs(dx)>12)tracking=false;return}claimed=true;reading.setPointerCapture(e.pointerId)}
-  pull=Math.max(0,Math.min(limit,dy));reading.style.transition='none';reading.style.transform=`translate3d(0,${pull}px,0)`;
-  indicator.style.transition='none';indicator.style.opacity='1';indicator.style.height=pull+'px';indicator.classList.toggle('armed',pull>=threshold);
-  indicator.innerHTML='<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>';
+ const threshold=100,limit=150;
+ const reset=()=>{reading.style.transition='transform 170ms ease-out';reading.style.transform='translate3d(0,0,0)';indicator.style.transition='height 170ms ease-out,background-color 100ms';indicator.style.height='0px';indicator.classList.remove('armed')};
+ // Touch events on the reader container allow the gesture to start on article text
+ // and still work when the toolbar is visible. Prevent native scroll only after
+ // confirming a downward pull at the top.
+ reader.addEventListener('touchstart',e=>{
+  if(e.target.closest('button,select,input,.appearance-panel'))return;
+  if(window.scrollY>4)return;
+  startY=e.touches[0].clientY;startX=e.touches[0].clientX;pull=0;tracking=true;claimed=false;
+ },{passive:true});
+ reader.addEventListener('touchmove',e=>{
+  if(!tracking)return;
+  const dy=e.touches[0].clientY-startY,dx=e.touches[0].clientX-startX;
+  if(!claimed){if(dy<9||Math.abs(dx)>Math.abs(dy)){if(dy< -12||Math.abs(dx)>15)tracking=false;return}claimed=true}
+  e.preventDefault();pull=Math.max(0,Math.min(limit,dy));
+  reading.style.transition='none';reading.style.transform=`translate3d(0,${pull}px,0)`;
+  indicator.style.transition='none';indicator.style.height=pull+'px';indicator.classList.toggle('armed',pull>=threshold);
   indicator.style.setProperty('--pull-center',Math.max(18,pull/2)+'px');
- });
- reading.addEventListener('pointerup',()=>{if(!tracking)return;tracking=false;const armed=pull>=threshold;reset();if(armed)recapture()});
- reading.addEventListener('pointercancel',()=>{tracking=false;reset()});
+ },{passive:false});
+ reader.addEventListener('touchend',()=>{if(!tracking)return;tracking=false;const armed=claimed&&pull>=threshold;reset();if(armed)recapture()},{passive:true});
+ reader.addEventListener('touchcancel',()=>{tracking=false;reset()},{passive:true});
  reading.addEventListener('contextmenu',e=>e.preventDefault());
  document.onselectionchange=()=>{if(!current)return;const sel=window.getSelection(),bar=document.getElementById('highlight-action');if(bar)bar.hidden=!sel||sel.isCollapsed||!sel.toString().trim()};
 }
