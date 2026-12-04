@@ -25,10 +25,14 @@ import java.util.zip.ZipOutputStream;
 import java.util.zip.ZipEntry;
 import android.net.Uri;
 import android.widget.FrameLayout;
+import android.view.View;
+import android.view.WindowInsets;
+import android.os.Build;
 
 public class MainActivity extends Activity {
     private WebView ui, extractor;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private static final String UPDATE_URL = "https://aminassafiri-dot.github.io/pouch/index.html";
     private static final String HOME = "https://appassets.androidplatform.net/live/index.html";
     private boolean ready = false, capturing = false;
     private final ArrayDeque<String[]> captureQueue = new ArrayDeque<>();
@@ -37,8 +41,24 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         WebView.enableSlowWholeDocumentDraw();
+        getWindow().setStatusBarColor(Color.rgb(248,250,252));
+        getWindow().setNavigationBarColor(Color.rgb(248,250,252));
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(Color.rgb(248,250,252));
+        frame.setOnApplyWindowInsetsListener((v,insets)->{
+            int top, bottom;
+            if(Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+                top=bars.top;bottom=bars.bottom;
+            } else {top=insets.getSystemWindowInsetTop();bottom=insets.getSystemWindowInsetBottom();}
+            v.setPadding(0,top,0,bottom);
+            return insets;
+        });
         ui = new WebView(this);
-        setContentView(ui);
+        frame.addView(ui,new FrameLayout.LayoutParams(-1,-1));
+        setContentView(frame);
+        frame.requestApplyInsets();
         ui.getSettings().setJavaScriptEnabled(true);
         ui.getSettings().setDomStorageEnabled(true);
         ui.getSettings().setAllowFileAccess(false);
@@ -81,7 +101,7 @@ public class MainActivity extends Activity {
         js("window.receiveSharedUrls(" + pending + ")");
     }
     private void checkUpdate() {
-        String url = getSharedPreferences("pouch", MODE_PRIVATE).getString("updateUrl", "");
+        String url = UPDATE_URL;
         if (url.isEmpty()) return;
         new Thread(() -> {
             try {
@@ -397,10 +417,10 @@ public class MainActivity extends Activity {
                     if (!"https".equals(u.getProtocol()) || !u.getHost().endsWith(".github.io") || !u.getPath().endsWith("/index.html")) return;
                 } catch (Exception e) { return; }
             }
-            getSharedPreferences("pouch", MODE_PRIVATE).edit().putString("updateUrl", url).apply();
+            // Update URL is fixed in the Android shell.
             checkUpdate();
         }
-        @JavascriptInterface public String getUpdateUrl() { return getSharedPreferences("pouch", MODE_PRIVATE).getString("updateUrl", ""); }
+        @JavascriptInterface public String getUpdateUrl() { return UPDATE_URL; }
     }
     @Override public void onBackPressed() { js("window.goBack && window.goBack()"); }
     @Override protected void onDestroy() {
