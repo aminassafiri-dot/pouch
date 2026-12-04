@@ -7,9 +7,9 @@ html{padding-top:env(safe-area-inset-top,0px);background:#f8fafc}body{padding-bo
 .top{padding-bottom:11px}.toolicon{width:38px;height:38px;display:grid;place-items:center;border:1px solid #e0e8eb;background:white;border-radius:11px;color:#247e70;padding:8px}.toolicon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.actions{gap:7px}.article-row{display:flex;gap:12px;align-items:center;padding:12px 15px;background:white;border-bottom:1px solid #e8edf1;min-height:83px;touch-action:pan-y;user-select:none;-webkit-user-select:none}.article-info{flex:1;min-width:0}.article-row .row-title{font-weight:650;line-height:1.35}.thumb{width:76px;height:61px;border-radius:8px;flex-shrink:0;background:#e9f0f0;display:grid;place-items:center;color:#9aafad;overflow:hidden}.thumb img{width:100%;height:100%;object-fit:cover}.capture-state{color:#168a76;font-size:11px;margin-top:4px}.readerbar{transition:transform .18s,opacity .18s}.readerbar.hidden{transform:translateY(-120%);opacity:0;pointer-events:none;position:absolute}.fonttools{display:flex;gap:7px}.archive-bottom{display:block;margin:30px auto 20px;width:100%;padding:14px;background:#218a75;border:0;border-radius:10px;color:white;font-weight:750;font-size:15px}.original{padding-top:20px;border-top:1px solid #e3e8eb}.actionbutton{text-align:left;background:#f7fafb;cursor:pointer}.danger{color:#b33636}.statgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.statgrid div{background:#edf6f3;border-radius:10px;padding:13px 6px;text-align:center}.statgrid strong{display:block;font-size:25px;color:#218a75}.statgrid span{font-size:12px;color:#677a83}.statline{display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px solid #e4e9ed;font-size:13px}.readerbar{top:0}.reader{min-height:100vh}
 body.dark .article-row{background:#182938;border-color:#344454}body.dark .toolicon{background:#263747;border-color:#425365;color:#7ed1bb}body.dark .statgrid div{background:#263747}body.dark .actionbutton{background:#263747;color:#e6edf3}
 html{padding-top:max(env(safe-area-inset-top,0px),32px)!important}body{padding-top:0!important}.readerbar{top:0!important}.reading{padding-top:24px}.readerbar.hidden{top:0!important}
-</style></head><body><div id="app"></div><script>
+.reading blockquote{margin-left:0;margin-right:0;padding-left:12px;border-left:3px solid #a9c9c0}.reading table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;white-space:normal}.reading figcaption{font-size:.78em;line-height:1.45;color:#687786}.danger-confirm{background:#bb3434;border-color:#bb3434;color:white}</style></head><body><div id="app"></div><script>
 'use strict';
-const APP_VERSION='2.9.0';
+const APP_VERSION='3.0.0';
 const DEFAULT_UPDATE_URL='https://aminassafiri-dot.github.io/pouch/index.html';
 const KEY='pouch_articles_v1',PREF='pouch_preferences_v1';
 let articles=load(KEY,[]),prefs=load(PREF,{theme:'light',font:17}),filter='inbox',current=null,dialog=null,barHidden=false,pressTimer=null,pressStart=null,suppressClick=false,progressTimer=null;
@@ -121,57 +121,90 @@ const READABILITY_SOURCE="/*\n * Copyright (c) 2010 Arc90 Inc\n *\n * Licensed u
 const EXTRACTION_SCRIPT=READABILITY_SOURCE+"\n"+"(function(){\n const originalHTML=document.documentElement.outerHTML;\n let custom={};try{custom=JSON.parse((__CUSTOM_FUNCTION__)())}catch(e){custom={error:String(e)}}\n try{\n  const article=new Readability(document.cloneNode(true),{charThreshold:180,keepClasses:false}).parse();\n  if(!article||!article.content||!article.textContent||article.textContent.trim().length<100)throw Error('Readability returned no article');\n  const metaImage=document.querySelector('meta[property=\"og:image\"]')?.content||'';\n  return JSON.stringify({title:article.title||custom.title||document.title,author:article.byline||custom.author||'',image:metaImage||custom.image||'',site:location.hostname,html:article.content,text:article.textContent,originalHTML,readabilityHTML:article.content,customHTML:custom.html||'',extractor:'Mozilla Readability 0.6.0',publishedTime:article.publishedTime||'',excerpt:article.excerpt||''});\n }catch(e){\n  custom.originalHTML=originalHTML;custom.customHTML=custom.html||'';custom.readabilityHTML='';custom.extractor='Custom fallback (Readability failed: '+String(e)+')';return JSON.stringify(custom);\n }\n})()".replace("__CUSTOM_FUNCTION__","("+articleExtractor.toString()+")");
 function add(url,again=false){url=normal(url);if(!url){toast('Enter a valid URL');return}let a=articles.find(x=>x.url===url);if(a&&!again){toast('Already saved');return}if(!a){a={url,title:host(url),site:host(url),html:'',text:'',image:'',author:'',added:Date.now(),read:false,archived:false,state:'queued'};articles.unshift(a)}else {a.state='queued';a.recapturing=true;}save();render();if(window.PouchNative?.captureWithScript)PouchNative.captureWithScript(url,EXTRACTION_SCRIPT);else{a.state='failed';a.recapturing=false;save();render();toast('Install updated APK for new extractor')}}
 window.receiveSharedUrls=urls=>{if(Array.isArray(urls))urls.forEach(u=>add(u))};
-window.captureComplete=(url,data)=>{let a=articles.find(x=>x.url===url);if(!a)return;try{let r=JSON.parse(data);if(r.error||!r.text||r.text.length<80)throw Error('No article');if(window.PouchNative?.saveRawCapture && r.originalHTML)PouchNative.saveRawCapture(url,r.originalHTML,r.readabilityHTML||'',r.customHTML||'');Object.assign(a,{title:r.title||a.title,author:r.author||'',image:r.image||'',html:stripDiscussion(r.html||''),text:r.text,diagnostics:{extractor:r.extractor||'custom',capturedAt:new Date().toISOString(),publishedTime:r.publishedTime||'',excerpt:r.excerpt||''},site:r.site||a.site,state:'saved',recapturing:false})}catch{a.state='failed';a.recapturing=false}save();render()};
+window.captureComplete=(url,data)=>{let a=articles.find(x=>x.url===url);if(!a)return;try{let r=JSON.parse(data);if(r.error||!r.text||r.text.length<80)throw Error('No article');if(window.PouchNative?.saveRawCapture && r.originalHTML)PouchNative.saveRawCapture(url,r.originalHTML,r.readabilityHTML||'',r.customHTML||'');const rawDoc=r.originalHTML?new DOMParser().parseFromString(r.originalHTML,'text/html'):null;const pageHeading=rawDoc?.querySelector('article h1,[itemprop="headline"],h1')?.textContent?.replace(/\s+/g,' ').trim();const extractedTitle=r.title||a.title;const displayTitle=pageHeading&&pageHeading.length>15&&(extractedTitle.toLowerCase().includes(pageHeading.toLowerCase())||pageHeading.toLowerCase().includes(extractedTitle.toLowerCase()))?pageHeading:extractedTitle;Object.assign(a,{title:displayTitle,author:r.author||'',image:r.image||'',html:cleanArticleHTML(r.html||''),text:r.text,diagnostics:{extractor:r.extractor||'custom',capturedAt:new Date().toISOString(),publishedTime:r.publishedTime||'',excerpt:r.excerpt||''},site:r.site||a.site,state:'saved',recapturing:false})}catch{a.state='failed';a.recapturing=false}save();render()};
 window.captureFailed=url=>{let a=articles.find(x=>x.url===url);if(a){a.state='failed';a.recapturing=false;save();render()}};
 function update(url,key,val){let a=articles.find(x=>x.url===url);if(a){a[key]=val;save();render()}}
-function remove(url){let a=articles.find(x=>x.url===url);if(!a||!confirm('Permanently delete this article?'))return;articles=articles.filter(x=>x.url!==url);if(current===url)current=null;closeModal();save();render();toast('Article permanently deleted')}
+function remove(url){
+ const article=articles.find(a=>a.url===url);if(!article)return;
+ closeModal();
+ modal(`<h2>Delete article?</h2><p class="hint">Permanently delete <strong>${esc(article.title)}</strong> from Pouch? This cannot be undone.</p><div class="buttons"><button class="btn" id="cancel-delete">Cancel</button><button class="primary danger-confirm" id="confirm-delete">Delete permanently</button></div>`);
+ document.getElementById('cancel-delete').addEventListener('click',closeModal);
+ document.getElementById('confirm-delete').addEventListener('click',()=>{
+  articles=articles.filter(a=>a.url!==url);
+  if(current===url)current=null;
+  closeModal();save();filter='inbox';render();toast('Article permanently deleted');
+ });
+}
 function openArticle(url){let a=articles.find(x=>x.url===url);if(!a)return;current=url;if(!a.read)a.lastRead=Date.now();a.read=true;barHidden=false;save();render();requestAnimationFrame(()=>{const height=Math.max(0,document.documentElement.scrollHeight-innerHeight);scrollTo(0,Math.round(height*(a.progress||0)/100))})}
 // Apply generic discussion-section cleanup to BOTH newly captured and older saved HTML.
-function stripDiscussion(html){
- const doc=new DOMParser().parseFromString(html||'','text/html');
- const body=doc.body;
- const norm=e=>(e?.textContent||'').replace(/\s+/g,' ').trim().toLowerCase();
- const discussion=/^(reader\s+)?comments?(\s*\(\d+\))?$|^discussion$|^reader\s+comments$|^responses?\s*\(\d+\)$/i;
- const marker=/(^|[\s_-])(comments?|discussion|comment-list|comment-thread|replies|reader-comments|user-comments)([\s_-]|$)/i;
- // First remove identified discussion blocks, including their descendants.
- for(const el of [...body.querySelectorAll('section,aside,div,ul,ol')]){
-  if(!el.isConnected)continue;
-  const label=[el.id,typeof el.className==='string'?el.className:'',el.getAttribute('aria-label')||''].join(' ');
-  if(marker.test(label)&&el.querySelectorAll('p').length<15)el.remove();
+function cleanArticleHTML(html, options={}){
+ const d=new DOMParser().parseFromString(html||'','text/html'), root=d.body;
+ const text=e=>(e?.textContent||'').replace(/\s+/g,' ').trim();
+ const normal=e=>text(e).toLowerCase();
+ // Convert AMP and lazy-loaded images while preserving their captions and order.
+ for(const el of [...root.querySelectorAll('amp-img,amp-anim')]){
+  const img=d.createElement('img');
+  for(const name of ['alt','width','height'])if(el.hasAttribute(name))img.setAttribute(name,el.getAttribute(name));
+  const src=el.getAttribute('src')||el.getAttribute('data-src')||'';
+  if(src)img.setAttribute('src',src);
+  el.replaceWith(img);
  }
- // Editorial content generally ends where the discussion begins. A comments
- // heading can be absent, so also recognize a cluster of reply/time/user links.
- const nodes=[...body.querySelectorAll('h2,h3,h4,h5,strong,p,div,ul')];
- let cutoff=null;
- for(const el of nodes){
-  if(!el.isConnected)continue;
-  const t=norm(el);
-  if(el.children.length<=2&&t.length<90&&discussion.test(t)){cutoff=el;break}
+ for(const img of root.querySelectorAll('img')){
+  const src=img.getAttribute('src')||'';
+  if((!src||src.startsWith('data:'))&&(img.dataset.src||img.dataset.original||img.dataset.lazySrc))img.src=img.dataset.src||img.dataset.original||img.dataset.lazySrc;
+  img.removeAttribute('srcset');img.removeAttribute('sizes');img.removeAttribute('loading');
  }
- if(!cutoff){
-  const links=[...body.querySelectorAll('a')];
-  for(const link of links){
-   const t=norm(link);
-   if(!/^(reply|read all\s*\(\d+\)|post your comment)$/i.test(t))continue;
-   let block=link.closest('li,section,div')||link;
-   const parent=block.parentElement;
-   if(parent&&parent.querySelectorAll('a').length>=3&&parent.querySelectorAll('p').length>=1){cutoff=parent;break}
+ // Remove explicitly identified non-editorial modules, never generic Discussion headings.
+ const modulePattern=/(^|[\s_-])(newsletter|newsletter-signup|subscribe-widget|related-articles|related-content|recommendations|social-follow|advertisement|ad-slot|ad-container|comment-list|comment-thread|comments-widget|calltoaction|call-to-action)([\s_-]|$)/i;
+ for(const el of [...root.querySelectorAll('section,aside,div,article')]){
+  if(!el.isConnected)continue;
+  const attrs=[el.id,typeof el.className==='string'?el.className:'',el.getAttribute('data-component')||'',el.getAttribute('aria-label')||''].join(' ');
+  if(modulePattern.test(attrs)&&el.querySelectorAll('p').length<12)el.remove();
+ }
+ // Isolated labels and controls, not ordinary paragraphs that discuss these subjects.
+ const standalone=/^(advertisement|advertising|skip past newsletter promotion|after newsletter promotion|hide caption|show caption|download audio|6-minute listen)$/i;
+ for(const el of [...root.querySelectorAll('p,span,div')]){
+  if(!el.isConnected||el.querySelector('p,div,figure,table,ul,ol'))continue;
+  if(standalone.test(text(el))){el.remove();continue}
+  const t=text(el);
+  if(el.tagName==='P'&&/^read more\s*:/i.test(t)&&el.querySelectorAll('a').length>=1&&t.length<230){
+   const prev=el.previousElementSibling,next=el.nextElementSibling;
+   if(prev?.tagName==='HR')prev.remove();if(next?.tagName==='HR')next.remove();el.remove();
   }
  }
- if(cutoff){
-  // Remove cutoff and all content after it in document order. This handles
-  // nested comments even when they share a wrapper with the article.
-  const range=doc.createRange();range.setStartBefore(cutoff);range.setEndAfter(body.lastChild||cutoff);
-  range.deleteContents();
+ // Promotional sign-up paragraph and its immediately preceding image/figure.
+ for(const el of [...root.querySelectorAll('p,section,aside')]){
+  if(!el.isConnected||el.querySelectorAll('p').length>2)continue;
+  const t=normal(el);
+  if(t.length>550||!/(get the newsletter|sign up for our newsletter|subscribe to our newsletter|follow us on (facebook|instagram))/i.test(t))continue;
+  const prior=el.previousElementSibling;
+  if(prior?.matches('figure')&&(!text(prior.querySelector('figcaption'))||/newsletter/i.test(text(prior))))prior.remove();
+  el.remove();
  }
- // Finally remove standalone links that lead into discussion controls.
- for(const a of body.querySelectorAll('a')){
-  if(/^(comments?(\s*\(\d+\))?|reply|read all\s*\(\d+\)|post your comment)$/i.test(norm(a))){
-   const li=a.closest('li');if(li&&norm(li).length<90)li.remove();else a.remove();
-  }
+ // Remove media-player controls only when structurally grouped, preserve editorial text.
+ for(const el of [...root.querySelectorAll('[class],[id],[data-component]')]){
+  if(!el.isConnected)continue;
+  const label=[el.id,typeof el.className==='string'?el.className:'',el.getAttribute('data-component')||''].join(' ');
+  if(/(^|[\s_-])(audio-player|media-player|podcast-player|transcript-toggle)([\s_-]|$)/i.test(label)&&el.querySelectorAll('p').length<4)el.remove();
  }
- return body.innerHTML;
+ // Only adjacent duplicate image URLs, retaining surrounding figure/caption.
+ let lastImage=null;
+ for(const img of [...root.querySelectorAll('img')]){
+  if(!img.isConnected)continue;
+  const src=img.getAttribute('src')||'';
+  if(src&&src===lastImage){
+   const fig=img.closest('figure');
+   if(fig&&text(fig.querySelector('figcaption')))img.remove();
+   else if(fig&&fig.querySelectorAll('img').length===1)fig.remove();else img.remove();
+  }else if(src)lastImage=src;
+ }
+ // Preserve content when cleaning unexpectedly removes a large amount of text.
+ const originalLength=(new DOMParser().parseFromString(html||'','text/html').body.textContent||'').trim().length;
+ const cleanedLength=(root.textContent||'').trim().length;
+ if(originalLength>1500 && cleanedLength<originalLength*0.72)return html;
+ return root.innerHTML;
 }
+function stripDiscussion(html){return cleanArticleHTML(html)}
 function safeHTML(html){let d=new DOMParser().parseFromString(html,'text/html');d.querySelectorAll('script,style,iframe,object,embed,form,link,meta,base,svg,button').forEach(e=>e.remove());d.querySelectorAll('*').forEach(e=>{for(let a of [...e.attributes]){let n=a.name.toLowerCase(),v=a.value.trim();if(n.startsWith('on')||['style','srcdoc','srcset','ping','action','formaction'].includes(n)||(['href','src'].includes(n)&&!/^https?:\/\//i.test(v)))e.removeAttribute(a.name)}});return d.body.innerHTML}
 const ICONS={stats:'<svg viewBox="0 0 24 24"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg>',settings:'<svg viewBox="0 0 24 24"><path d="M10 2h4l.6 2.5 2 1.1 2.5-.8 2 3.5-1.9 1.8v2.3l1.9 1.8-2 3.5-2.5-.8-2 1.1L14 22h-4l-.6-2.5-2-1.1-2.5.8-2-3.5 1.9-1.8v-2.3L2.9 9.8l2-3.5 2.5.8 2-1.1z"/><circle cx="12" cy="12" r="3"/></svg>',plus:'<svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>'};
 function icon(name,fn,label){return `<button class="toolicon" aria-label="${label}" title="${label}" onclick="${fn}">${ICONS[name]}</button>`}
@@ -187,7 +220,7 @@ function toggleReaderBar(e){if(e.target.closest('a,button,input,select'))return;
 function render(){
  document.body.classList.toggle('dark',prefs.theme==='dark');const root=document.getElementById('app');
  if(current){const a=articles.find(x=>x.url===current);if(!a){current=null;return render()}
- let body=safeHTML(stripDiscussion(a.html||''));let imgs=[...new DOMParser().parseFromString(body,'text/html').querySelectorAll('img')].map(x=>x.src);let hero=a.image&&!imgs.includes(a.image)?`<img class="hero" src="${esc(a.image)}" alt="">`:'';
+ let body=safeHTML(cleanArticleHTML(a.html||''));let imgs=[...new DOMParser().parseFromString(body,'text/html').querySelectorAll('img')].map(x=>x.src);let hero=a.image&&!imgs.includes(a.image)?`<img class="hero" src="${esc(a.image)}" alt="">`:'';
  root.innerHTML=`<div class="reader"><div class="readerbar ${barHidden?'hidden':''}"><button class="btn" onclick="goBack()">‹ Back</button><div class="fonttools"><button class="btn" aria-label="Save entire article as PNG" onclick="exportArticlePng()">PNG ↓</button><button class="btn" aria-label="Decrease font" onclick="fontChange(-1)">A−</button><button class="btn" aria-label="Increase font" onclick="fontChange(1)">A+</button></div></div><div class="reading" onclick="toggleReaderBar(event)" style="font-size:${prefs.font}px"><h1>${esc(a.title)}</h1><div class="reader-meta">${esc(a.site)} · ${readingTime(a)} min read${a.author?' · '+esc(a.author):''} · <span id="reading-progress">${a.progress||0}% read</span></div>${hero}${a.state==='queued'?'<p>Capturing article…</p>':a.state==='failed'?'<p>Could not extract this article. Use long press on the article in the library to recapture.</p>':body||'<p>No article content yet.</p>'}<p class="original"><a href="${esc(a.url)}">Open original article ↗</a></p><button class="archive-bottom" onclick="archiveCurrent()">Archive article</button></div></div>`;return;
  }
  const unread=articles.filter(a=>!a.archived).length;
@@ -222,7 +255,7 @@ function articleActions(url){let a=articles.find(x=>x.url===url);if(!a)return;mo
 function showStats(){const now=Date.now(),week=7*86400000;let read=articles.filter(a=>a.read),unread=articles.filter(a=>!a.archived);let weekly=[];for(let i=3;i>=0;i--){let end=now-i*week,start=end-week;weekly.push({label:i===0?'Last 7 days':`${(i+1)*7}–${i*7} days ago`,count:read.filter(a=>a.lastRead>=start&&a.lastRead<end).length})}modal(`<h2>Reading statistics</h2><div class="statgrid"><div><strong>${read.length}</strong><span>Read</span></div><div><strong>${unread.length}</strong><span>Unarchived</span></div><div><strong>${articles.filter(a=>a.archived).length}</strong><span>Archived</span></div></div><h3>Articles read per week</h3>${weekly.map(w=>`<div class="statline"><span>${w.label}</span><strong>${w.count}</strong></div>`).join('')}<p class="hint">Weekly history starts being recorded when articles are opened in this version. Previously read articles are included in the total but not assigned a week.</p><div class="buttons"><button class="btn" onclick="closeModal()">Close</button></div>`)}
 
 window.goBack=()=>{if(current)recordProgress();if(dialog){closeModal();return}if(current){current=null;barHidden=false;filter='inbox';render();return}filter='inbox';render()};
-function modal(s){dialog=document.createElement('div');dialog.className='modal';dialog.innerHTML='<div class="box">'+s+'</div>';dialog.onclick=e=>{if(e.target===dialog)closeModal()};document.body.append(dialog)}
+function modal(s){closeModal();dialog=document.createElement('div');dialog.className='modal';dialog.innerHTML='<div class="box">'+s+'</div>';dialog.onclick=e=>{if(e.target===dialog)closeModal()};document.body.append(dialog)}
 function closeModal(){dialog?.remove();dialog=null}
 function showAdd(){modal(`<h2>Save an article</h2><form onsubmit="event.preventDefault();let u=document.getElementById('url').value;closeModal();add(u)"><input class="field" id="url" type="url" placeholder="https://example.com/article" required><div class="buttons"><button type="button" class="btn" onclick="closeModal()">Cancel</button><button class="primary">Save</button></div></form>`);document.getElementById('url').focus()}
 
