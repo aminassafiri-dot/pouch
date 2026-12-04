@@ -18,9 +18,21 @@ html{padding-top:0!important}body{padding-top:0!important}.readerbar{top:0!impor
 
 /* Pouch 3.4 fixes */
 #pull-recapture{position:absolute!important;top:50px!important;left:0!important;right:0!important;width:100%!important;height:0;opacity:1!important;display:block!important;z-index:8!important;background:#d9f2e3!important;pointer-events:none;overflow:hidden}#pull-recapture.armed{background:#167b51!important;color:white!important}#pull-recapture svg{display:block!important}.readerbar{z-index:10}.reading{touch-action:auto!important}.appearance-panel{z-index:12;touch-action:pan-y}.appearance-handle{width:54px;height:6px;padding:10px 0;background:transparent;position:relative;touch-action:none}.appearance-handle:after{content:'';display:block;position:absolute;top:9px;left:0;right:0;height:5px;background:#aab8bf;border-radius:6px}.appearance-row:last-of-type{grid-template-columns:minmax(90px,1fr) repeat(2,minmax(0,1fr));gap:8px}.appearance-row:last-of-type .btn{width:100%;min-width:0}.appearance-row:last-of-type span{grid-column:1}
-.highlight-entry{position:relative;overflow:hidden;padding:0}.highlight-front{position:relative;background:white;padding:12px 0;z-index:1}.highlight-swipe-back{position:absolute;left:0;top:0;bottom:0;width:0;display:grid;place-items:center;font-size:24px}.chart-legend{display:flex;justify-content:space-around;font-size:12px;margin:5px 0 18px}.readerbar{position:sticky!important;top:0!important;z-index:20!important}header{position:sticky!important;top:0!important;z-index:20!important}html{padding-top:0!important}body{padding-top:0!important}</style></head><body><div id="app"></div><script>
+.highlight-entry{position:relative;overflow:hidden;padding:0}.highlight-front{position:relative;background:white;padding:12px 0;z-index:1}.highlight-swipe-back{position:absolute;left:0;top:0;bottom:0;width:0;display:grid;place-items:center;font-size:24px}.chart-legend{display:flex;justify-content:space-around;font-size:12px;margin:5px 0 18px}.readerbar{position:sticky!important;top:0!important;z-index:20!important}header{position:sticky!important;top:0!important;z-index:20!important}html{padding-top:0!important}body{padding-top:0!important}
+/* Pouch 3.6: fixed reader controls, independent of document scrolling */
+.reader{position:relative!important;overflow:visible!important;min-height:100vh;padding-top:58px!important}
+.reader.toolbar-hidden{padding-top:0!important}
+.readerbar{position:fixed!important;top:0!important;left:0;right:0;height:58px;z-index:80!important;display:flex;align-items:center;box-sizing:border-box;transform:none!important;opacity:1!important;visibility:visible;background:#fff}
+.readerbar.hidden{position:fixed!important;transform:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important}
+.appearance-panel{position:fixed!important;top:58px!important;left:0;right:0;z-index:81!important;max-height:calc(100dvh - 75px);overflow:hidden;overscroll-behavior:contain;touch-action:none!important;background:#f8fafc;box-shadow:0 8px 16px #0002}
+.appearance-panel select,.appearance-panel button{touch-action:manipulation}
+.appearance-handle{touch-action:none!important}
+.reader .reading{padding-top:18px!important}
+.reader.toolbar-hidden .reading{padding-top:18px!important}
+body.dark .readerbar,body.dark .appearance-panel{background:#152331}
+</style></head><body><div id="app"></div><script>
 'use strict';
-const APP_VERSION='3.5.0';
+const APP_VERSION='3.6.0';
 const DEFAULT_UPDATE_URL='https://aminassafiri-dot.github.io/pouch/index.html';
 const KEY='pouch_articles_v1',PREF='pouch_preferences_v1';
 let articles=load(KEY,[]),prefs=load(PREF,{theme:'light',font:17,line:1.6,family:'Georgia'}),filter='inbox',current=null,dialog=null,barHidden=false,pressTimer=null,pressStart=null,suppressClick=false,progressTimer=null,undoDelete=null,activeGesture=null,captureAttempts={};
@@ -249,12 +261,18 @@ function exportArticlePng(){
  PouchNative.exportArticlePng();
 }
 function fontChange(delta){prefs.font=Math.max(13,Math.min(29,prefs.font+delta));localStorage.setItem(PREF,JSON.stringify(prefs));document.querySelector('.reading')?.style.setProperty('font-size',prefs.font+'px')}
-function toggleReaderBar(e){if(e.target.closest('a,button,input,select'))return;barHidden=!barHidden;document.querySelector('.readerbar')?.classList.toggle('hidden',barHidden)}
+function toggleReaderBar(e){
+ if(e.target.closest('a,button,input,select,.appearance-panel'))return;
+ barHidden=!barHidden;
+ const bar=document.querySelector('.readerbar'),reader=document.querySelector('.reader');
+ bar?.classList.toggle('hidden',barHidden);reader?.classList.toggle('toolbar-hidden',barHidden);
+ if(barHidden)document.getElementById('appearance-panel')?.remove();
+}
 function render(){
  document.body.classList.toggle('dark',prefs.theme==='dark');const root=document.getElementById('app');
  if(current){const a=articles.find(x=>x.url===current);if(!a){current=null;return render()}
  let body=safeHTML(cleanArticleHTML(a.html||''));if(a.highlights?.length)body=applySavedHighlights(body,a.highlights);let imgs=[...new DOMParser().parseFromString(body,'text/html').querySelectorAll('img')].map(x=>x.src);let hero=a.image&&!imgs.includes(a.image)?`<img class="hero" src="${esc(a.image)}" alt="">`:'';
- root.innerHTML=`<div class="reader"><div class="readerbar ${barHidden?'hidden':''}"><button class="btn" onclick="goBack()">‹ Back</button><div class="fonttools"><button class="btn" aria-label="Save entire article as PNG" onclick="exportArticlePng()">PNG ↓</button><button class="btn" onclick="readerOptions()" aria-label="Reading settings">Aa</button></div></div><div id="pull-recapture">↓ Pull to recapture</div><button id="highlight-action" hidden onclick="saveHighlight()">Highlight selected text</button><div class="reading" onclick="toggleReaderBar(event)" style="font-size:${prefs.font}px;line-height:${prefs.line||1.6};font-family:${esc(prefs.family||'Georgia')}"><h1>${esc(a.title)}</h1><div class="reader-meta">${esc(a.site)} · ${readingTime(a)} min read${a.author?' · '+esc(a.author):''} · <span id="reading-progress">${a.progress||0}% read</span></div>${hero}${a.state==='queued'?'<p>'+esc(a.captureStage||'Capturing article…')+'</p>':a.state==='failed'?'<p>Could not extract this article. Pull down from the top to retry after the cooldown.</p>':body||'<p>No article content yet.</p>'}<p class="original"><a href="${esc(a.url)}">Open original article ↗</a></p><button class="archive-bottom" onclick="archiveCurrent()">Archive article</button></div></div>`;setTimeout(enableReaderGestures,0);return;
+ root.innerHTML=`<div class="reader ${barHidden?'toolbar-hidden':''}"><div class="readerbar ${barHidden?'hidden':''}"><button class="btn" onclick="goBack()">‹ Back</button><div class="fonttools"><button class="btn" aria-label="Save entire article as PNG" onclick="exportArticlePng()">PNG ↓</button><button class="btn" onclick="readerOptions()" aria-label="Reading settings">Aa</button></div></div><div id="pull-recapture">↓ Pull to recapture</div><button id="highlight-action" hidden onclick="saveHighlight()">Highlight selected text</button><div class="reading" onclick="toggleReaderBar(event)" style="font-size:${prefs.font}px;line-height:${prefs.line||1.6};font-family:${esc(prefs.family||'Georgia')}"><h1>${esc(a.title)}</h1><div class="reader-meta">${esc(a.site)} · ${readingTime(a)} min read${a.author?' · '+esc(a.author):''} · <span id="reading-progress">${a.progress||0}% read</span></div>${hero}${a.state==='queued'?'<p>'+esc(a.captureStage||'Capturing article…')+'</p>':a.state==='failed'?'<p>Could not extract this article. Pull down from the top to retry after the cooldown.</p>':body||'<p>No article content yet.</p>'}<p class="original"><a href="${esc(a.url)}">Open original article ↗</a></p><button class="archive-bottom" onclick="archiveCurrent()">Archive article</button></div></div>`;setTimeout(enableReaderGestures,0);return;
  }
  const unread=articles.filter(a=>!a.archived).length;
  const list=articles.filter(a=>filter==='archive'?a.archived:!a.archived).sort((a,b)=>{if(filter!=='archive'){const pa=a.progress>0&&a.progress<100?1:0,pb=b.progress>0&&b.progress<100?1:0;if(pa!==pb)return pb-pa;}return b.added-a.added});
@@ -308,17 +326,12 @@ function recordProgress(){
 window.addEventListener('scroll',recordProgress,{passive:true});
 window.addEventListener('pagehide',()=>{recordProgress();save()});
 function readerOptions(){
- let panel=document.getElementById('appearance-panel');if(panel){panel.remove();return}
+ let panel=document.getElementById('appearance-panel');if(panel){closeAppearancePanel(panel);return}
+ barHidden=false;document.querySelector('.reader')?.classList.remove('toolbar-hidden');document.querySelector('.readerbar')?.classList.remove('hidden');
  panel=document.createElement('section');panel.id='appearance-panel';panel.className='appearance-panel';
  panel.innerHTML=`<div class="appearance-row font-row"><span>Font</span><select id="reader-family" class="field"><option value="Georgia">Serif</option><option value="system-ui">Sans serif</option><option value="monospace">Monospace</option></select></div><div class="appearance-row"><span>Font size</span><button class="btn" id="font-minus">−</button><strong id="font-value"></strong><button class="btn" id="font-plus">+</button></div><div class="appearance-row"><span>Line spacing</span><button class="btn" id="line-minus">−</button><strong id="line-value"></strong><button class="btn" id="line-plus">+</button></div><div class="appearance-row"><span>Theme</span><button class="btn" id="theme-light">Light</button><button class="btn" id="theme-dark">Dark</button></div><div class="appearance-handle" aria-label="Swipe up to close"></div>`;
- document.querySelector('.readerbar').insertAdjacentElement('afterend',panel);
- const apply=()=>{
-  const reading=document.querySelector('.reading');reading.style.fontSize=prefs.font+'px';reading.style.lineHeight=prefs.line||1.6;reading.style.fontFamily=prefs.family||'Georgia';
-  document.body.classList.toggle('dark',prefs.theme==='dark');
-  document.getElementById('font-value').textContent=prefs.font+'px';document.getElementById('line-value').textContent=(prefs.line||1.6).toFixed(1);
-  for(const theme of ['light','dark'])document.getElementById('theme-'+theme).classList.toggle('selected',prefs.theme===theme);
-  localStorage.setItem(PREF,JSON.stringify(prefs));
- };
+ document.querySelector('.reader').append(panel);
+ const apply=()=>{const reading=document.querySelector('.reading');reading.style.fontSize=prefs.font+'px';reading.style.lineHeight=prefs.line||1.6;reading.style.fontFamily=prefs.family||'Georgia';document.body.classList.toggle('dark',prefs.theme==='dark');document.getElementById('font-value').textContent=prefs.font+'px';document.getElementById('line-value').textContent=(prefs.line||1.6).toFixed(1);for(const theme of ['light','dark'])document.getElementById('theme-'+theme).classList.toggle('selected',prefs.theme===theme);localStorage.setItem(PREF,JSON.stringify(prefs))};
  document.getElementById('reader-family').value=prefs.family||'Georgia';
  document.getElementById('reader-family').onchange=e=>{prefs.family=e.target.value;apply()};
  document.getElementById('font-minus').onclick=()=>{prefs.font=Math.max(13,prefs.font-1);apply()};
@@ -326,12 +339,14 @@ function readerOptions(){
  document.getElementById('line-minus').onclick=()=>{prefs.line=Math.max(1.2,Math.round(((prefs.line||1.6)-.1)*10)/10);apply()};
  document.getElementById('line-plus').onclick=()=>{prefs.line=Math.min(2.2,Math.round(((prefs.line||1.6)+.1)*10)/10);apply()};
  for(const theme of ['light','dark'])document.getElementById('theme-'+theme).onclick=()=>{prefs.theme=theme;apply()};
- let swipeStart=null;
- const handle=panel.querySelector('.appearance-handle');
- handle.addEventListener('touchstart',e=>{swipeStart=e.touches[0].clientY;e.stopPropagation()},{passive:true});
- handle.addEventListener('touchmove',e=>{if(swipeStart!==null){e.preventDefault();e.stopPropagation()}},{passive:false});
- handle.addEventListener('touchend',e=>{if(swipeStart!==null&&swipeStart-e.changedTouches[0].clientY>35)panel.remove();swipeStart=null;e.stopPropagation()},{passive:true});apply();
+ let y0=null,dragging=false;
+ panel.addEventListener('touchstart',e=>{if(e.target.closest('button,select,input'))return;y0=e.touches[0].clientY;dragging=true;e.stopPropagation()},{passive:true});
+ panel.addEventListener('touchmove',e=>{if(!dragging)return;const dy=Math.min(0,e.touches[0].clientY-y0);e.preventDefault();e.stopPropagation();panel.style.transition='none';panel.style.transform=`translate3d(0,${dy}px,0)`},{passive:false});
+ panel.addEventListener('touchend',e=>{if(!dragging)return;dragging=false;const dy=Math.min(0,e.changedTouches[0].clientY-y0);e.stopPropagation();if(Math.abs(dy)>panel.offsetHeight/2)closeAppearancePanel(panel);else{panel.style.transition='transform 180ms ease-out';panel.style.transform='translate3d(0,0,0)'}},{passive:true});
+ panel.addEventListener('touchcancel',()=>{dragging=false;panel.style.transition='transform 180ms ease-out';panel.style.transform='translate3d(0,0,0)'},{passive:true});
+ panel.addEventListener('wheel',e=>e.preventDefault(),{passive:false});apply();
 }
+function closeAppearancePanel(panel){panel=panel||document.getElementById('appearance-panel');if(!panel)return;panel.style.transition='transform 170ms ease-in,opacity 170ms';panel.style.transform='translate3d(0,-105%,0)';panel.style.opacity='0';setTimeout(()=>panel.remove(),180)}
 function highlightsMarkup(){
  const items=articles.flatMap(a=>(a.highlights||[]).map((h,i)=>({h,i,a}))).sort((x,y)=>y.h.date-x.h.date);
  return `<div class="highlights-view">${items.length?items.map(({h,i,a})=>`<div class="highlight-entry" data-url="${esc(encodeURIComponent(a.url))}" data-index="${i}"><div class="highlight-swipe-back">×</div><div class="highlight-front"><div>${esc(h.text)}</div><small>${esc(a.title)} · ${new Date(h.date).toLocaleDateString()}</small></div></div>`).join(''):'<div class="empty">No highlights yet. Select text in an article to save a highlight.</div>'}</div>`;
