@@ -30,9 +30,18 @@ html{padding-top:0!important}body{padding-top:0!important}.readerbar{top:0!impor
 .reader .reading{padding-top:18px!important}
 .reader.toolbar-hidden .reading{padding-top:18px!important}
 body.dark .readerbar,body.dark .appearance-panel{background:#152331}
+
+/* Pouch 3.7: aligned appearance controls and padded highlights */
+.appearance-row{display:grid!important;grid-template-columns:minmax(92px,1fr) 42px 52px 42px!important;gap:8px!important;align-items:center!important}
+.appearance-row.font-row{grid-template-columns:minmax(92px,1fr) minmax(0,1fr)!important}
+.appearance-row.font-row select{width:100%!important;min-width:0!important;box-sizing:border-box!important}
+.appearance-row:last-of-type{grid-template-columns:minmax(92px,1fr) minmax(0,1fr) minmax(0,1fr)!important}
+.appearance-row:last-of-type button{width:100%!important;min-width:0!important;box-sizing:border-box!important}
+.appearance-row .btn{height:36px!important}
+.highlight-front{padding:14px 16px!important}.highlights-view{padding-left:12px!important;padding-right:12px!important}
 </style></head><body><div id="app"></div><script>
 'use strict';
-const APP_VERSION='3.6.0';
+const APP_VERSION='3.7.0';
 const DEFAULT_UPDATE_URL='https://aminassafiri-dot.github.io/pouch/index.html';
 const KEY='pouch_articles_v1',PREF='pouch_preferences_v1';
 let articles=load(KEY,[]),prefs=load(PREF,{theme:'light',font:17,line:1.6,family:'Georgia'}),filter='inbox',current=null,dialog=null,barHidden=false,pressTimer=null,pressStart=null,suppressClick=false,progressTimer=null,undoDelete=null,activeGesture=null,captureAttempts={};
@@ -329,7 +338,7 @@ function readerOptions(){
  let panel=document.getElementById('appearance-panel');if(panel){closeAppearancePanel(panel);return}
  barHidden=false;document.querySelector('.reader')?.classList.remove('toolbar-hidden');document.querySelector('.readerbar')?.classList.remove('hidden');
  panel=document.createElement('section');panel.id='appearance-panel';panel.className='appearance-panel';
- panel.innerHTML=`<div class="appearance-row font-row"><span>Font</span><select id="reader-family" class="field"><option value="Georgia">Serif</option><option value="system-ui">Sans serif</option><option value="monospace">Monospace</option></select></div><div class="appearance-row"><span>Font size</span><button class="btn" id="font-minus">−</button><strong id="font-value"></strong><button class="btn" id="font-plus">+</button></div><div class="appearance-row"><span>Line spacing</span><button class="btn" id="line-minus">−</button><strong id="line-value"></strong><button class="btn" id="line-plus">+</button></div><div class="appearance-row"><span>Theme</span><button class="btn" id="theme-light">Light</button><button class="btn" id="theme-dark">Dark</button></div><div class="appearance-handle" aria-label="Swipe up to close"></div>`;
+ panel.innerHTML=`<div class="appearance-row font-row"><span>Font</span><select id="reader-family" class="field"><option value="Georgia">Serif</option><option value="system-ui">Sans serif</option><option value="monospace">Monospace</option><option value="Arial">Arial</option><option value="Verdana">Verdana</option><option value="Tahoma">Tahoma</option><option value="Times New Roman">Times New Roman</option><option value="Trebuchet MS">Trebuchet MS</option></select></div><div class="appearance-row"><span>Font size</span><button class="btn" id="font-minus">−</button><strong id="font-value"></strong><button class="btn" id="font-plus">+</button></div><div class="appearance-row"><span>Line spacing</span><button class="btn" id="line-minus">−</button><strong id="line-value"></strong><button class="btn" id="line-plus">+</button></div><div class="appearance-row"><span>Theme</span><button class="btn" id="theme-light">Light</button><button class="btn" id="theme-dark">Dark</button></div><div class="appearance-handle" aria-label="Swipe up to close"></div>`;
  document.querySelector('.reader').append(panel);
  const apply=()=>{const reading=document.querySelector('.reading');reading.style.fontSize=prefs.font+'px';reading.style.lineHeight=prefs.line||1.6;reading.style.fontFamily=prefs.family||'Georgia';document.body.classList.toggle('dark',prefs.theme==='dark');document.getElementById('font-value').textContent=prefs.font+'px';document.getElementById('line-value').textContent=(prefs.line||1.6).toFixed(1);for(const theme of ['light','dark'])document.getElementById('theme-'+theme).classList.toggle('selected',prefs.theme===theme);localStorage.setItem(PREF,JSON.stringify(prefs))};
  document.getElementById('reader-family').value=prefs.family||'Georgia';
@@ -406,9 +415,10 @@ function showStats(){
  const read=articles.filter(a=>a.read).length,unread=articles.filter(a=>!a.archived).length;
  const hours=(articles.filter(a=>a.read).reduce((sum,a)=>sum+readingTime(a)*Math.min(100,a.progress||100)/100,0)/60).toFixed(1);
  const max=Math.max(1,...months.flatMap(m=>[m.added,m.read]));
- const coords=key=>months.map((m,i)=>`${24+i*53},${145-m[key]/max*118}`).join(' ');
- const chart=`<svg viewBox="0 0 330 190" style="width:100%;height:auto" role="img" aria-label="Six month article trends"><line x1="20" y1="145" x2="312" y2="145" stroke="#bbc8d1"/><polyline fill="none" stroke="#2986d7" stroke-width="3" points="${coords('added')}"/><polyline fill="none" stroke="#218a75" stroke-width="3" points="${coords('read')}"/>${months.map((m,i)=>`<text x="${24+i*53}" y="164" text-anchor="middle" font-size="10" fill="#718293">${m.label}</text>`).join('')}</svg>`;
- modal(`<h2>Reading statistics</h2><div class="statgrid"><div><strong>${read}</strong><span>Total read</span></div><div><strong>${hours}</strong><span>Hours spent*</span></div><div><strong>${unread}</strong><span>Unread</span></div></div><h3>Last six months</h3>${chart}<div class="chart-legend"><span style="color:#2986d7">● Articles added</span><span style="color:#218a75">● Articles read</span></div><p class="hint">*Estimated from reading time and saved progress. Deleted articles are not included in historical counts.</p><div class="buttons"><button class="btn" onclick="closeModal()">Close</button></div>`)
+ const coords=key=>months.map((m,i)=>`${36+i*53},${145-m[key]/max*118}`).join(' ');
+ const ticks=Array.from({length:5},(_,i)=>Math.round(max*i/4));
+ const chart=`<svg viewBox="0 0 340 190" style="width:100%;height:auto" role="img" aria-label="Six month article trends"><line x1="32" y1="145" x2="324" y2="145" stroke="#bbc8d1"/>${ticks.map(v=>`<g><line x1="32" y1="${145-v/max*118}" x2="324" y2="${145-v/max*118}" stroke="#e1e7eb"/><text x="26" y="${149-v/max*118}" text-anchor="end" font-size="10" fill="#718293">${v}</text></g>`).join('')}<polyline fill="none" stroke="#2986d7" stroke-width="3" points="${coords('added')}"/><polyline fill="none" stroke="#218a75" stroke-width="3" points="${coords('read')}"/>${months.map((m,i)=>`<text x="${36+i*53}" y="164" text-anchor="middle" font-size="10" fill="#718293">${m.label}</text>`).join('')}</svg>`;
+ modal(`<h2>Reading statistics</h2><div class="statgrid"><div><strong>${read}</strong><span>Total read</span></div><div><strong>${hours}</strong><span>Hours spent*</span></div><div><strong>${unread}</strong><span>Unread</span></div></div><h3>last 6 months (# read | # added)</h3>${chart}<div class="chart-legend"><span style="color:#2986d7">● Articles added</span><span style="color:#218a75">● Articles read</span></div><p class="hint">*Estimated from reading time and saved progress. Deleted articles are not included in historical counts.</p><div class="buttons"><button class="btn" onclick="closeModal()">Close</button></div>`)
 }
 window.goBack=()=>{if(current)recordProgress();if(dialog){closeModal();return}if(current){current=null;barHidden=false;filter='inbox';render();return}filter='inbox';render()};
 function modal(s){closeModal();dialog=document.createElement('div');dialog.className='modal';dialog.innerHTML='<div class="box">'+s+'</div>';dialog.onclick=e=>{if(e.target===dialog)closeModal()};document.body.append(dialog)}
