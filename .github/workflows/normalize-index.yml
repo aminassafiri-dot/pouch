@@ -1,0 +1,77 @@
+name: Normalize Pouch index filename
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index*.html'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: normalize-pouch-index
+  cancel-in-progress: false
+
+jobs:
+  normalize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+
+      - name: Replace root index.html with uploaded numbered file
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+
+          # Only accept numbered Copilot filenames at the repository root.
+          # Examples: index 41.html, index (41).html, index_41.html.
+          pattern = re.compile(r'^index(?:[ _-]+\d+|\s*\(\d+\))\.html$', re.I)
+          candidates = [p for p in Path('.').iterdir()
+                        if p.is_file() and pattern.fullmatch(p.name)]
+
+          if not candidates:
+              print('No numbered index file to normalize.')
+              sys.exit(0)
+
+          # Refuse to guess if more than one numbered file is present.
+          if len(candidates) != 1:
+              print('Expected exactly one numbered index file; found:',
+                    ', '.join(p.name for p in candidates))
+              sys.exit(1)
+
+          source = candidates[0]
+          data = source.read_bytes()
+          if b'POUCH_APP_V1' not in data or b'<html' not in data.lower():
+              print('Uploaded file does not look like a Pouch index.html.')
+              sys.exit(1)
+
+          target = Path('index.html')
+          if target.exists() and target.read_bytes() == data:
+              print('index.html already has identical content; removing duplicate.')
+          else:
+              target.write_bytes(data)
+              print(f'Updated index.html from {source.name}')
+          source.unlink()
+          subprocess.run(['git', 'add', '-A', '--', 'index.html', str(source)], check=True)
+          PY
+
+      - name: Commit normalized file
+        shell: bash
+        run: |
+          if git diff --cached --quiet; then
+            echo 'No changes to commit.'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Normalize uploaded Pouch index.html'
+          git push
