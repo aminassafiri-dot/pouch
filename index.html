@@ -66,9 +66,10 @@ body.dark .readerbar,body.dark .appearance-panel{background:#152331}
 .reader-icon:active{background:#edf2f4!important}
 .reader-aa{font:500 22px/1 system-ui, sans-serif;letter-spacing:-1px}
 body.dark .readerbar{background:#152331!important;border-bottom-color:#344454!important}body.dark .reader-icon{color:#e6edf3!important}
-.row-title.long-title{-webkit-line-clamp:4!important}.article-preview{font-size:12px;line-height:1.4;color:#8795a2;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.setting-toggle{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:10px 0;font-size:14px}.setting-toggle input{width:20px;height:20px;accent-color:#218a75}.settings-bottom{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:22px;padding-top:15px;border-top:1px solid #e2e8ed}.settings-bottom button{font-size:12px;padding:11px 4px}.reader-meta{line-height:1.5}</style></head><body><div id="app"></div><script>
+.row-title.long-title{-webkit-line-clamp:4!important}.article-preview{font-size:12px;line-height:1.4;color:#8795a2;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.setting-toggle{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:10px 0;font-size:14px}.setting-toggle input{width:20px;height:20px;accent-color:#218a75}.settings-bottom{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:22px;padding-top:15px;border-top:1px solid #e2e8ed}.settings-bottom button{font-size:12px;padding:11px 4px}.reader-meta{line-height:1.5}.img-state:empty{display:none}.thumb img{display:block}.offline-box{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 4px;margin-top:6px;border-top:1px solid #e2e8ed}.offline-text strong{font-size:14px}.offline-text .hint{margin:3px 0 0}.offline-box .btn{flex-shrink:0;min-width:92px;font-size:13px}body.dark .offline-box{border-color:#344454}
+</style></head><body><div id="app"></div><script>
 'use strict';
-const APP_VERSION='4.0.0';
+const APP_VERSION='4.1.0';
 const DEFAULT_UPDATE_URL='https://aminassafiri-dot.github.io/pouch/index.html';
 const KEY='pouch_articles_v1',PREF='pouch_preferences_v1';
 let articles=load(KEY,[]),prefs=load(PREF,{theme:'light',font:17,line:1.6,family:'Georgia',listSort:'added',partialFirst:true,showPreview:false,listFont:14,longTitles:false}),filter='inbox',current=localStorage.getItem('pouch_active_article')||null,dialog=null,barHidden=false,pressTimer=null,pressStart=null,suppressClick=false,progressTimer=null,undoDelete=null,activeGesture=null,captureAttempts={};
@@ -180,13 +181,160 @@ const READABILITY_SOURCE="/*\n * Copyright (c) 2010 Arc90 Inc\n *\n * Licensed u
 const EXTRACTION_SCRIPT=READABILITY_SOURCE+"\n"+"(function(){\n const originalHTML=document.documentElement.outerHTML;\n let custom={};try{custom=JSON.parse((__CUSTOM_FUNCTION__)())}catch(e){custom={error:String(e)}}\n try{\n  const article=new Readability(document.cloneNode(true),{charThreshold:180,keepClasses:false}).parse();\n  if(!article||!article.content||!article.textContent||article.textContent.trim().length<100)throw Error('Readability returned no article');\n  const metaImage=document.querySelector('meta[property=\"og:image\"]')?.content||'';\n  return JSON.stringify({title:article.title||custom.title||document.title,author:article.byline||custom.author||'',image:metaImage||custom.image||'',site:location.hostname,html:article.content,text:article.textContent,originalHTML,readabilityHTML:article.content,customHTML:custom.html||'',extractor:'Mozilla Readability 0.6.0',publishedTime:article.publishedTime||'',excerpt:article.excerpt||''});\n }catch(e){\n  custom.originalHTML=originalHTML;custom.customHTML=custom.html||'';custom.readabilityHTML='';custom.extractor='Custom fallback (Readability failed: '+String(e)+')';return JSON.stringify(custom);\n }\n})()".replace("__CUSTOM_FUNCTION__","("+articleExtractor.toString()+")");
 function add(url,again=false){url=normal(url);if(!url){toast('Enter a valid URL');return}let a=articles.find(x=>x.url===url);if(a&&!again){toast('Already saved');return}if(!a){a={url,title:host(url),site:host(url),html:'',text:'',image:'',author:'',added:Date.now(),read:false,archived:false,state:'queued'};articles.unshift(a)}else {a.state='queued';a.recapturing=true;a.progress=0;}a.captureStage='Loading page (1/3)';save();render();if(window.PouchNative?.captureWithScript)PouchNative.captureWithScript(url,EXTRACTION_SCRIPT);else{a.state='failed';a.recapturing=false;save();render();toast('Install updated APK for new extractor')}}
 window.receiveSharedUrls=urls=>{if(Array.isArray(urls))urls.forEach(u=>add(u))};
-window.captureComplete=(url,data)=>{let a=articles.find(x=>x.url===url);if(!a)return;try{let r=JSON.parse(data);if(r.error||!r.text||r.text.length<80)throw Error('No article');delete captureAttempts[url];if(window.PouchNative?.saveRawCapture && r.originalHTML)PouchNative.saveRawCapture(url,r.originalHTML,r.readabilityHTML||'',r.customHTML||'');const rawDoc=r.originalHTML?new DOMParser().parseFromString(r.originalHTML,'text/html'):null;const pageHeading=rawDoc?.querySelector('article h1,[itemprop="headline"],h1')?.textContent?.replace(/\s+/g,' ').trim();const extractedTitle=r.title||a.title;const displayTitle=pageHeading&&pageHeading.length>15&&(extractedTitle.toLowerCase().includes(pageHeading.toLowerCase())||pageHeading.toLowerCase().includes(extractedTitle.toLowerCase()))?pageHeading:extractedTitle;Object.assign(a,{title:displayTitle,author:r.author||'',image:r.image||'',html:cleanArticleHTML(r.html||''),text:r.text,published:r.publishedTime||extractPublished(r.originalHTML)||'',diagnostics:{extractor:r.extractor||'custom',capturedAt:new Date().toISOString(),publishedTime:r.publishedTime||'',excerpt:r.excerpt||''},site:r.site||a.site,state:'saved',recapturing:false})}catch{if(retryCapture(url))return;a.state='failed';a.recapturing=false;a.captureStage=''}save();render()};
+window.captureComplete=(url,data)=>{let a=articles.find(x=>x.url===url);if(!a)return;try{let r=JSON.parse(data);if(r.error||!r.text||r.text.length<80)throw Error('No article');delete captureAttempts[url];if(window.PouchNative?.saveRawCapture && r.originalHTML)PouchNative.saveRawCapture(url,r.originalHTML,r.readabilityHTML||'',r.customHTML||'');const rawDoc=r.originalHTML?new DOMParser().parseFromString(r.originalHTML,'text/html'):null;const pageHeading=rawDoc?.querySelector('article h1,[itemprop="headline"],h1')?.textContent?.replace(/\s+/g,' ').trim();const extractedTitle=r.title||a.title;const displayTitle=pageHeading&&pageHeading.length>15&&(extractedTitle.toLowerCase().includes(pageHeading.toLowerCase())||pageHeading.toLowerCase().includes(extractedTitle.toLowerCase()))?pageHeading:extractedTitle;Object.assign(a,{title:displayTitle,author:r.author||'',image:r.image||'',html:cleanArticleHTML(r.html||''),text:r.text,published:r.publishedTime||extractPublished(r.originalHTML)||'',diagnostics:{extractor:r.extractor||'custom',capturedAt:new Date().toISOString(),publishedTime:r.publishedTime||'',excerpt:r.excerpt||''},site:r.site||a.site,state:'saved',recapturing:false})}catch{if(retryCapture(url))return;a.state='failed';a.recapturing=false;a.captureStage=''}save();render();if(a.state==='saved')afterCapture(a)};
 window.captureFailed=url=>{let a=articles.find(x=>x.url===url);if(!a)return;if(retryCapture(url))return;a.state='failed';a.recapturing=false;a.captureStage='';save();render()};
 function retryCapture(url){
  const a=articles.find(x=>x.url===url);if(!a||captureAttempts[url])return false;
  captureAttempts[url]=1;a.captureStage='Retrying (2/3)';save();render();
  setTimeout(()=>{if(articles.includes(a)&&window.PouchNative?.captureWithScript){a.captureStage='Extracting (3/3)';render();PouchNative.captureWithScript(url,EXTRACTION_SCRIPT)}},1400);
  return true;
+}
+/* ===== Offline images (v4.1) =====
+   Native code (Android) downloads each article's images into private storage and serves them from
+   https://appassets.androidplatform.net/offline/<key>/<file>. Archiving keeps only a small thumbnail. */
+const OFFLINE_BASE='https://appassets.androidplatform.net/offline/';
+const imgProgress={},imageMaps=new Map();
+function nativeImages(){return !!(window.PouchNative&&window.PouchNative.downloadImages)}
+function articleKey(a){if(!a.key&&window.PouchNative&&window.PouchNative.articleKey){try{a.key=PouchNative.articleKey(a.url)}catch{}}return a.key||''}
+function imageUrlsFor(a){
+ const urls=new Set(),ok=u=>typeof u==='string'&&/^https?:\/\//i.test(u);
+ if(ok(a.image))urls.add(a.image);
+ const d=new DOMParser().parseFromString(cleanArticleHTML(a.html||''),'text/html');
+ d.querySelectorAll('img').forEach(img=>{const u=img.getAttribute('src');if(ok(u))urls.add(u)});
+ return [...urls].slice(0,80);
+}
+function wantsImages(a,onOpen){
+ if(!nativeImages()||a.archived||a.state!=='saved'||!a.html||imgProgress[a.url])return false;
+ const st=a.offline&&a.offline.state;
+ if(!st||st==='none'||st==='queued'||st==='downloading')return true;
+ if(!onOpen)return false;
+ if(st==='cleared')return true;
+ if(st==='failed'||st==='partial')return Date.now()-((a.offline&&a.offline.ts)||0)>6*3600*1000;
+ return false;
+}
+function startImages(a,quiet){
+ if(!nativeImages()||a.archived||a.state!=='saved'||!a.html)return;
+ const urls=imageUrlsFor(a);articleKey(a);imageMaps.delete(a.url);
+ if(!urls.length){a.offline={state:'done',ts:Date.now()};if(!quiet)save();return}
+ a.offline={state:'queued'};imgProgress[a.url]={done:0,total:urls.length};
+ try{PouchNative.downloadImages(a.url,JSON.stringify(urls),a.image||'')}
+ catch{delete imgProgress[a.url];a.offline={state:'failed',ts:Date.now()}}
+ if(!quiet)save();
+ refreshRow(a);
+}
+function afterCapture(a){
+ articleKey(a);
+ if(a.archived){if(window.PouchNative&&PouchNative.archiveImages){try{PouchNative.archiveImages(a.url,a.image||'')}catch{}}return}
+ startImages(a);
+}
+function setArchived(url,flag){
+ const a=articles.find(x=>x.url===url);if(!a)return;
+ a.archived=!!flag;imageMaps.delete(url);delete imgProgress[url];
+ if(flag){
+  a.offline={state:'archived'};articleKey(a);
+  if(window.PouchNative&&PouchNative.archiveImages){try{PouchNative.archiveImages(url,a.image||'')}catch{}}
+ }else{
+  a.offline={state:'none'};startImages(a,true);
+ }
+ save();render();
+}
+window.imagesProgress=(url,done,total)=>{
+ const a=articles.find(x=>x.url===url);if(!a||a.archived)return;
+ imgProgress[url]={done,total};refreshRow(a);
+};
+window.imagesComplete=(url,json)=>{
+ const a=articles.find(x=>x.url===url);delete imgProgress[url];imageMaps.delete(url);
+ if(!a||a.archived)return;
+ let r={};try{r=JSON.parse(json)||{}}catch{}
+ if(r.key)a.key=r.key;
+ const stored=r.stored||0,failed=r.failed||0;
+ a.offline={state:failed&&!stored?'failed':failed?'partial':'done',ts:Date.now()};
+ if(r.thumb){a.thumb=true;a.tv=(a.tv||0)+1}
+ save();refreshRow(a);
+};
+window.imagesArchived=(url,json)=>{
+ const a=articles.find(x=>x.url===url);if(!a||!a.archived)return;
+ let r={};try{r=JSON.parse(json)||{}}catch{}
+ a.offline={state:'archived',ts:Date.now()};
+ if(r.thumb){a.thumb=true;a.tv=(a.tv||0)+1}
+ save();refreshRow(a);
+};
+window.offlineCleared=()=>{
+ for(const a of articles){if(!a.archived&&a.offline&&a.offline.state&&a.offline.state!=='none')a.offline={state:'cleared'}}
+ for(const k of Object.keys(imgProgress))delete imgProgress[k];
+ imageMaps.clear();save();if(!current)render();setupOfflineSettings();
+};
+function imageStatusText(a){
+ const p=imgProgress[a.url];
+ if(p)return p.done>0?'Images '+p.done+'/'+p.total:'Images queued';
+ return a.offline&&a.offline.state==='queued'?'Images queued':'';
+}
+function thumbSrc(a){return a.thumb&&nativeImages()&&articleKey(a)?OFFLINE_BASE+a.key+'/thumb.jpg?v='+(a.tv||0):(a.image||'')}
+function thumbHTML(a){
+ const src=thumbSrc(a);
+ return src?`<img loading="lazy" src="${esc(src)}" data-orig="${esc(a.image||'')}" alt="">`:'<span>\u25a4</span>';
+}
+function thumbKey(a){return (a.thumb?'1':'0')+(a.tv||0)}
+function refreshRow(a){
+ if(current)return;
+ for(const shell of document.querySelectorAll('.swipe-shell')){
+  if(decodeURIComponent(shell.dataset.url)!==a.url)continue;
+  const st=shell.querySelector('.img-state');if(st)st.textContent=imageStatusText(a);
+  const th=shell.querySelector('.thumb');
+  if(th&&th.dataset.k!==thumbKey(a)){th.dataset.k=thumbKey(a);th.innerHTML=thumbHTML(a)}
+  break;
+ }
+}
+function imageMapFor(a){
+ if(a.archived||!(window.PouchNative&&PouchNative.imageMap))return {};
+ if(imageMaps.has(a.url))return imageMaps.get(a.url);
+ let m={};try{m=JSON.parse(PouchNative.imageMap(a.url)||'{}')||{}}catch{}
+ imageMaps.set(a.url,m);return m;
+}
+function localSrc(a,url){const f=imageMapFor(a)[url];return f&&articleKey(a)?OFFLINE_BASE+a.key+'/'+f:url}
+function localizeImages(html,a){
+ const map=imageMapFor(a);if(!Object.keys(map).length||!articleKey(a))return html;
+ const d=new DOMParser().parseFromString(html,'text/html');let changed=false;
+ d.querySelectorAll('img').forEach(img=>{
+  const u=img.getAttribute('src'),f=map[u];
+  if(f){img.setAttribute('data-orig',u);img.setAttribute('src',OFFLINE_BASE+a.key+'/'+f);changed=true}
+ });
+ return changed?d.body.innerHTML:html;
+}
+// If a local copy is missing for any reason, quietly fall back to the original web address.
+document.addEventListener('error',e=>{
+ const t=e.target;if(!t||t.tagName!=='IMG')return;
+ const o=t.getAttribute('data-orig');
+ if(o&&!t.dataset.fb&&o!==t.getAttribute('src')){t.dataset.fb='1';t.src=o}
+ else if(t.closest&&t.closest('.thumb'))t.style.display='none';
+},true);
+function backfillImages(){
+ if(!nativeImages())return;
+ try{PouchNative.cleanupOfflineImages(JSON.stringify(articles.map(a=>articleKey(a)).filter(Boolean)))}catch{}
+ const now=Date.now();let changed=false;
+ for(const a of articles){
+  if(a.archived){
+   if(!a.thumb&&a.image&&now-((a.offline&&a.offline.ts)||0)>864e5&&PouchNative.archiveImages){articleKey(a);try{PouchNative.archiveImages(a.url,a.image)}catch{}}
+   continue;
+  }
+  if(wantsImages(a,false)){startImages(a,true);changed=true}
+ }
+ if(changed)save();
+}
+function fmtBytes(b){return b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB'}
+function setupOfflineSettings(){
+ const usage=document.getElementById('offline-usage'),btn=document.getElementById('clear-offline');
+ if(!usage||!btn)return;
+ if(!(window.PouchNative&&PouchNative.offlineStats)){usage.textContent='Available in the Android app';btn.disabled=true;return}
+ try{const s=JSON.parse(PouchNative.offlineStats());usage.textContent=fmtBytes(s.bytes)+' across '+s.articles+' article'+(s.articles===1?'':'s')}
+ catch{usage.textContent='Unavailable'}
+ let armed=false,timer=null;
+ btn.textContent='Clear';
+ btn.onclick=()=>{
+  if(!armed){armed=true;btn.textContent='Tap to confirm';timer=setTimeout(()=>{armed=false;btn.textContent='Clear'},4000);return}
+  clearTimeout(timer);armed=false;btn.textContent='Clear';usage.textContent='Clearing\u2026';
+  PouchNative.clearOfflineImages();
+ };
 }
 function update(url,key,val){let a=articles.find(x=>x.url===url);if(a){a[key]=val;save();render()}}
 function remove(url){
@@ -199,11 +347,11 @@ function remove(url){
  let startX=0;notice.addEventListener('touchstart',e=>{startX=e.touches[0].clientX},{passive:true});
  notice.addEventListener('touchend',e=>{if(Math.abs(e.changedTouches[0].clientX-startX)>70)finalizeUndo()},{passive:true});
  undoDelete={article:a,index,notice,timer:setTimeout(finalizeUndo,6000)};
- notice.children[1].onclick=()=>{if(!undoDelete)return;clearTimeout(undoDelete.timer);articles.splice(Math.min(index,articles.length),0,a);save();finalizeUndo();render()};
+ notice.children[1].onclick=()=>{if(!undoDelete)return;clearTimeout(undoDelete.timer);articles.splice(Math.min(index,articles.length),0,a);undoDelete.undone=true;save();finalizeUndo();render()};
  notice.children[2].onclick=finalizeUndo;
 }
-function finalizeUndo(){if(!undoDelete)return;clearTimeout(undoDelete.timer);undoDelete.notice.remove();undoDelete=null}
-function openArticle(url){let a=articles.find(x=>x.url===url);if(!a)return;current=url;localStorage.setItem('pouch_active_article',url);if(!a.read)a.lastRead=Date.now();a.read=true;barHidden=false;save();render();requestAnimationFrame(()=>{const height=Math.max(0,document.documentElement.scrollHeight-innerHeight);scrollTo(0,Math.round(height*(a.progress||0)/100))})}
+function finalizeUndo(){if(!undoDelete)return;clearTimeout(undoDelete.timer);undoDelete.notice.remove();const gone=undoDelete.undone?null:undoDelete.article;undoDelete=null;if(gone){delete imgProgress[gone.url];imageMaps.delete(gone.url);try{if(window.PouchNative&&PouchNative.deleteImages)PouchNative.deleteImages(gone.url)}catch{}}}
+function openArticle(url){let a=articles.find(x=>x.url===url);if(!a)return;current=url;localStorage.setItem('pouch_active_article',url);if(!a.read)a.lastRead=Date.now();a.read=true;barHidden=false;if(wantsImages(a,true))startImages(a,true);save();render();requestAnimationFrame(()=>{const height=Math.max(0,document.documentElement.scrollHeight-innerHeight);scrollTo(0,Math.round(height*(a.progress||0)/100))})}
 // Apply generic discussion-section cleanup to BOTH newly captured and older saved HTML.
 function cleanArticleHTML(html, options={}){
  const d=new DOMParser().parseFromString(html||'','text/html'), root=d.body;
@@ -292,7 +440,7 @@ function icon(name,fn,label){return `<button class="toolicon" aria-label="${labe
 function extractPublished(html){if(!html)return '';try{const d=new DOMParser().parseFromString(html,'text/html');for(const selector of ['meta[property="article:published_time"]','meta[name="date"]','meta[name="pubdate"]','meta[itemprop="datePublished"]','time[datetime]']){const el=d.querySelector(selector);const value=el?.getAttribute('content')||el?.getAttribute('datetime');if(value&&!Number.isNaN(Date.parse(value)))return new Date(value).toISOString()}return ''}catch{return ''}}
 function articlePublished(a){const raw=a.published||a.diagnostics?.publishedTime;if(!raw)return '';const d=new Date(raw);return Number.isNaN(d.getTime())?'':d.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}
 function readingTime(a){return Math.max(1,Math.ceil((a.text||'').trim().split(/\s+/).filter(Boolean).length/220))}
-function archiveCurrent(){let a=articles.find(x=>x.url===current);if(a){a.archived=true;current=null;localStorage.removeItem('pouch_active_article');save();filter='inbox';render();scrollTo(0,0)}}
+function archiveCurrent(){const a=articles.find(x=>x.url===current);if(a){current=null;localStorage.removeItem('pouch_active_article');filter='inbox';setArchived(a.url,true);scrollTo(0,0)}}
 function exportArticlePng(){
  if(!window.PouchNative?.exportArticlePng){toast('PNG export requires the updated Android APK');return}
  const bar=document.querySelector('.readerbar');if(bar){bar.classList.add('hidden');barHidden=true}
@@ -309,7 +457,7 @@ function toggleReaderBar(e){
 function render(){
  document.body.classList.toggle('dark',prefs.theme==='dark');const root=document.getElementById('app');
  if(current){const a=articles.find(x=>x.url===current);if(!a){current=null;localStorage.removeItem('pouch_active_article');return render()}
- let body=safeHTML(cleanArticleHTML(a.html||''));if(a.highlights?.length)body=applySavedHighlights(body,a.highlights);let imgs=[...new DOMParser().parseFromString(body,'text/html').querySelectorAll('img')].map(x=>x.src);let hero=a.image&&!imgs.includes(a.image)?`<img class="hero" src="${esc(a.image)}" alt="">`:'';
+ let body=safeHTML(cleanArticleHTML(a.html||''));if(a.highlights?.length)body=applySavedHighlights(body,a.highlights);let imgs=[...new DOMParser().parseFromString(body,'text/html').querySelectorAll('img')].map(x=>x.src);let hero=a.image&&!imgs.includes(a.image)?`<img class="hero" src="${esc(localSrc(a,a.image))}" data-orig="${esc(a.image)}" alt="">`:'';body=localizeImages(body,a);
  root.innerHTML=`<div class="reader ${barHidden?'toolbar-hidden':''}"><div class="readerbar ${barHidden?'hidden':''}"><button class="reader-icon" onclick="goBack()" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><div class="fonttools"><button class="reader-icon" aria-label="Save article as PNG" title="Save PNG" onclick="exportArticlePng()"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 18 6-6 4 4 3-3 4 5"/></svg></button><button class="reader-icon" aria-label="Recapture article" title="Recapture" onclick="recapture()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6.2"/><path d="M20 4v7h-7"/></svg></button><button class="reader-icon reader-aa" onclick="readerOptions()" aria-label="Reading appearance" title="Reading appearance">Aa</button></div></div><button id="highlight-action" hidden onclick="saveHighlight()">Highlight selected text</button><div class="reading" onclick="toggleReaderBar(event)" style="font-size:${prefs.font}px;line-height:${prefs.line||1.6};font-family:${esc(prefs.family||'Georgia')}"><h1>${esc(a.title)}</h1><div class="reader-meta">${esc(a.site)}${a.author?' · '+esc(a.author):''}${articlePublished(a)?' · '+esc(articlePublished(a)):''} · ${readingTime(a)} min read · <span id="reading-progress">${a.progress||0}%</span></div>${hero}${a.state==='queued'?'<p>'+esc(a.captureStage||'Capturing article…')+'</p>':a.state==='failed'?'<p>Could not extract this article. Tap the refresh icon in the toolbar to retry after the cooldown.</p>':body||'<p>No article content yet.</p>'}<p class="original"><a href="${esc(a.url)}">Open original article ↗</a></p><button class="archive-bottom" onclick="archiveCurrent()">Archive article</button></div></div>`;setTimeout(enableReaderGestures,0);return;
  }
  const unread=articles.filter(a=>!a.archived).length;
@@ -321,7 +469,7 @@ function render(){
  if(metric==='title')return a.title.localeCompare(b.title);
  return b.added-a.added;
 });
- root.innerHTML=`<header><div class="top"><div class="brand">pouch<span>.</span></div><div class="actions">${icon('stats','showStats()','Reading statistics')}${icon('plus','showAdd()','Add article')}${icon('settings','settings()','Settings')}</div></div><div class="tabs">${[['inbox','Unread ('+unread+')'],['archive','Archived'],['highlights','Highlights']].map(([k,v])=>`<button class="tab ${filter===k?'active':''}" onclick="filter='${k}';render()">${v}</button>`).join('')}</div></header>${filter==='highlights'?highlightsMarkup():list.length?list.map(a=>{let u=encodeURIComponent(a.url);return `<div class="swipe-shell" data-url="${esc(u)}"><div class="swipe-back"><span class="swipe-action">🗑</span></div><div class="article-row"><div class="thumb">${a.image?`<img loading="lazy" src="${esc(a.image)}" onerror="this.style.display='none'">`:'<span>▤</span>'}</div><div class="article-info"><div class="row-title ${prefs.longTitles?'long-title':''}" style="font-size:${prefs.listFont||14}px">${esc(a.title)}</div><div class="meta">${esc(a.site)}${articlePublished(a)?' · '+esc(articlePublished(a)):''} · ${readingTime(a)} min read${a.progress>0?' · '+a.progress+'% read':''}</div>${prefs.showPreview&&a.text?`<div class="article-preview">${esc(a.text.slice(0,150))}…</div>`:''}${a.recapturing?'<div class="capture-state">↻ '+esc(a.captureStage||'Recapturing…')+'</div>':a.state==='queued'?'<div class="capture-state">↻ Capturing…</div>':a.state==='failed'?'<div class="capture-state">Capture failed</div>':''}</div></div></div>`}).join(''):'<div class="empty"><strong>Nothing here yet</strong>Share a link with Pouch or tap + to save one.</div>'}`;
+ root.innerHTML=`<header><div class="top"><div class="brand">pouch<span>.</span></div><div class="actions">${icon('stats','showStats()','Reading statistics')}${icon('plus','showAdd()','Add article')}${icon('settings','settings()','Settings')}</div></div><div class="tabs">${[['inbox','Unread ('+unread+')'],['archive','Archived'],['highlights','Highlights']].map(([k,v])=>`<button class="tab ${filter===k?'active':''}" onclick="filter='${k}';render()">${v}</button>`).join('')}</div></header>${filter==='highlights'?highlightsMarkup():list.length?list.map(a=>{let u=encodeURIComponent(a.url);return `<div class="swipe-shell" data-url="${esc(u)}"><div class="swipe-back"><span class="swipe-action">🗑</span></div><div class="article-row"><div class="thumb" data-k="${thumbKey(a)}">${thumbHTML(a)}</div><div class="article-info"><div class="row-title ${prefs.longTitles?'long-title':''}" style="font-size:${prefs.listFont||14}px">${esc(a.title)}</div><div class="meta">${esc(a.site)}${articlePublished(a)?' · '+esc(articlePublished(a)):''} · ${readingTime(a)} min read${a.progress>0?' · '+a.progress+'% read':''}</div>${prefs.showPreview&&a.text?`<div class="article-preview">${esc(a.text.slice(0,150))}…</div>`:''}${a.recapturing?'<div class="capture-state">↻ '+esc(a.captureStage||'Recapturing…')+'</div>':a.state==='queued'?'<div class="capture-state">↻ Capturing…</div>':a.state==='failed'?'<div class="capture-state">Capture failed</div>':''}<div class="capture-state img-state">${esc(imageStatusText(a))}</div></div></div></div>`}).join(''):'<div class="empty"><strong>Nothing here yet</strong>Share a link with Pouch or tap + to save one.</div>'}`;
  root.querySelectorAll('.highlight-entry').forEach(entry=>{
  const front=entry.querySelector('.highlight-front'),back=entry.querySelector('.highlight-swipe-back');let start=0,dx=0,active=false;
  front.addEventListener('touchstart',e=>{start=e.touches[0].clientX;dx=0;active=true},{passive:true});
@@ -349,7 +497,7 @@ function render(){
     dx=Math.max(-limit,Math.min(limit,x));paint(dx);
   });
   const finish=()=>{if(!tracking)return;tracking=false;reset();if(!claimed)return;ignoreClick=true;
-    if(Math.abs(dx)>=threshold){if(dx>0)remove(url);else update(url,'archived',!archived)}
+    if(Math.abs(dx)>=threshold){if(dx>0)remove(url);else setArchived(url,!archived)}
     setTimeout(()=>ignoreClick=false,450);
   };
   row.addEventListener('pointerup',finish);row.addEventListener('pointercancel',()=>{tracking=false;reset()});
@@ -420,7 +568,6 @@ function enableReaderGestures(){
  reading.addEventListener('contextmenu',e=>e.preventDefault());
  document.onselectionchange=()=>{if(!current)return;const sel=window.getSelection(),bar=document.getElementById('highlight-action');if(bar)bar.hidden=!sel||sel.isCollapsed||!sel.toString().trim()};
 }
-function articleActions(url){let a=articles.find(x=>x.url===url);if(!a)return;modal(`<h2>Article options</h2><p class="hint">${esc(a.title)}</p><button class="field actionbutton" onclick="update(decodeURIComponent('${encodeURIComponent(url)}'),'archived',${!a.archived});closeModal()">${a.archived?'Unarchive':'Archive'}</button><button class="field actionbutton" onclick="closeModal();add(decodeURIComponent('${encodeURIComponent(url)}'),true)">Recapture</button><button class="field actionbutton danger" onclick="remove(decodeURIComponent('${encodeURIComponent(url)}'))">Delete permanently</button><div class="buttons"><button class="btn" onclick="closeModal()">Cancel</button></div>`)}
 function showStats(){
  const now=new Date(),months=[];
  for(let i=5;i>=0;i--){let d=new Date(now.getFullYear(),now.getMonth()-i,1);months.push({year:d.getFullYear(),month:d.getMonth(),label:d.toLocaleDateString(undefined,{month:'short'}),added:0,read:0})}
@@ -456,11 +603,11 @@ function exportDiagnostics(){
 }
 
 function settings(){
- modal(`<h2>Article list settings</h2><p class="hint">Pouch ${APP_VERSION}</p><label>Sort articles<select id="list-sort" class="field"><option value="added">Date added (newest)</option><option value="published">Date published (newest)</option><option value="length">Reading length (longest)</option><option value="title">Title (A–Z)</option></select></label><label class="setting-toggle"><span>Partially read articles first</span><input id="partial-first" type="checkbox"></label><label class="setting-toggle"><span>Show article preview</span><input id="show-preview" type="checkbox"></label><label class="setting-toggle"><span>Show long titles (up to 4 lines)</span><input id="long-titles" type="checkbox"></label><label>Article list text size<select id="list-font" class="field"><option value="12">Small</option><option value="14">Normal</option><option value="16">Large</option><option value="18">Extra large</option></select></label><div class="settings-bottom"><button class="btn" id="sample-import">Import diagnostics</button><button class="btn" id="sample-export">Export diagnostics</button></div><div class="buttons"><button class="primary" id="save-list-settings">Done</button></div>`);
+ modal(`<h2>Article list settings</h2><p class="hint">Pouch ${APP_VERSION}</p><label>Sort articles<select id="list-sort" class="field"><option value="added">Date added (newest)</option><option value="published">Date published (newest)</option><option value="length">Reading length (longest)</option><option value="title">Title (A–Z)</option></select></label><label class="setting-toggle"><span>Partially read articles first</span><input id="partial-first" type="checkbox"></label><label class="setting-toggle"><span>Show article preview</span><input id="show-preview" type="checkbox"></label><label class="setting-toggle"><span>Show long titles (up to 4 lines)</span><input id="long-titles" type="checkbox"></label><label>Article list text size<select id="list-font" class="field"><option value="12">Small</option><option value="14">Normal</option><option value="16">Large</option><option value="18">Extra large</option></select></label><div class="offline-box"><div class="offline-text"><strong>Offline images</strong><div class="hint" id="offline-usage">…</div><div class="hint">Archiving keeps just a small thumbnail.</div></div><button class="btn" id="clear-offline" type="button">Clear</button></div><div class="settings-bottom"><button class="btn" id="sample-import">Import diagnostics</button><button class="btn" id="sample-export">Export diagnostics</button></div><div class="buttons"><button class="primary" id="save-list-settings">Done</button></div>`);
  for(const [id,value] of [['list-sort',prefs.listSort||'added'],['list-font',String(prefs.listFont||14)]])document.getElementById(id).value=value;
  for(const [id,value] of [['partial-first',prefs.partialFirst!==false],['show-preview',!!prefs.showPreview],['long-titles',!!prefs.longTitles]])document.getElementById(id).checked=value;
  document.getElementById('save-list-settings').onclick=()=>{prefs.listSort=document.getElementById('list-sort').value;prefs.listFont=+document.getElementById('list-font').value;prefs.partialFirst=document.getElementById('partial-first').checked;prefs.showPreview=document.getElementById('show-preview').checked;prefs.longTitles=document.getElementById('long-titles').checked;localStorage.setItem(PREF,JSON.stringify(prefs));closeModal();render()};
- document.getElementById('sample-import').onclick=importSamples;document.getElementById('sample-export').onclick=exportDiagnostics;
+ document.getElementById('sample-import').onclick=importSamples;document.getElementById('sample-export').onclick=exportDiagnostics;setupOfflineSettings();
 }
 function recapture(){if(!current)return;const a=articles.find(x=>x.url===current);if(!a)return;
  if(a.recapturing){toast('Already recapturing');return}
@@ -471,4 +618,5 @@ function recapture(){if(!current)return;const a=articles.find(x=>x.url===current
 if(current&&!articles.some(a=>a.url===current)){current=null;localStorage.removeItem('pouch_active_article')}
 render();
 if(current)requestAnimationFrame(()=>{const a=articles.find(x=>x.url===current);if(a){const h=Math.max(0,document.documentElement.scrollHeight-innerHeight);scrollTo(0,Math.round(h*(a.progress||0)/100))}});
+setTimeout(backfillImages,2500);
 </script></body></html>
