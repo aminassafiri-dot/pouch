@@ -25,6 +25,24 @@ import java.util.zip.ZipOutputStream;
 import java.util.zip.ZipEntry;
 import android.net.Uri;
 import android.widget.FrameLayout;
+import android.graphics.BitmapFactory;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import android.view.View;
 import android.view.WindowInsets;
 import android.os.Build;
@@ -37,9 +55,19 @@ public class MainActivity extends Activity {
     private boolean ready = false, capturing = false;
     private final ArrayDeque<String[]> captureQueue = new ArrayDeque<>();
     private Runnable captureTimeout;
+    // Offline image store is shared by every Activity instance so downloads survive recreation.
+    private static OfflineStore STORE;
+    private OfflineStore offline;
+    private OfflineStore.JsSink offlineSink;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        synchronized (MainActivity.class) {
+            if (STORE == null) STORE = new OfflineStore(new File(getFilesDir(), "offline"));
+            offline = STORE;
+        }
+        offlineSink = code -> js(code);
+        offline.setSink(offlineSink);
         WebView.enableSlowWholeDocumentDraw();
         getWindow().setStatusBarColor(Color.rgb(248,250,252));
         getWindow().setNavigationBarColor(Color.rgb(248,250,252));
@@ -72,7 +100,9 @@ public class MainActivity extends Activity {
                     InputStream in = f.exists() ? new FileInputStream(f) : getAssets().open("index.html");
                     return new WebResourceResponse("text/html", "UTF-8", in);
                 } catch (IOException e) { return null; }
-            }).build();
+              })
+              .addPathHandler("/offline/", path -> offline.serve(path))
+              .build();
         ui.setWebViewClient(new WebViewClientCompat() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 return loader.shouldInterceptRequest(r.getUrl());
@@ -395,7 +425,530 @@ public class MainActivity extends Activity {
         }
         zip.closeEntry();
     }
+    /**
+     * Offline image storage for Pouch.
+     *
+     * Layout:  files/offline/<articleKey>/<hash>.<ext>   full-size images
+     *          files/offline/<articleKey>/map.json       original URL -> local file name
+     *          files/offline/<articleKey>/thumb.jpg      small list thumbnail (kept after archiving)
+     *
+     * Concurrency model: one background queue; for each article the most recent request
+     * (download / archive / delete) wins. Older queued or running work for that article
+     * notices it is stale, stops quietly and never reports back.
+     */
+    static final class OfflineStore {
+        interface JsSink { void run(String js); }
+
+        private static final String UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+                + "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+        private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+        private static final long MAX_ARTICLE_BYTES = 50L * 1024 * 1024;
+        private static final int MAX_IMAGES = 80;
+        private static final int THUMB_W = 160, THUMB_H = 128;
+        private static final String THUMB = "thumb.jpg", MAP = "map.json";
+        private static final long ORPHAN_MIN_AGE_MS = 10L * 60 * 1000;
+        private static final java.util.regex.Pattern KEY_RE = java.util.regex.Pattern.compile("[0-9a-f]{24}");
+        private static final java.util.regex.Pattern NAME_RE = java.util.regex.Pattern.compile("[A-Za-z0-9._-]{1,64}");
+
+        private final File root;
+        private volatile JsSink sink;
+        private final ConcurrentHashMap<String, Integer> epochs = new ConcurrentHashMap<>();
+        private final AtomicInteger generation = new AtomicInteger();
+        private final ExecutorService queue = Executors.newSingleThreadExecutor(daemon("pouch-images"));
+
+        OfflineStore(File root) {
+            this.root = root;
+            root.mkdirs();
+        }
+
+        private static java.util.concurrent.ThreadFactory daemon(final String name) {
+            return r -> {
+                Thread t = new Thread(r, name);
+                t.setDaemon(true);
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            };
+        }
+
+        void setSink(JsSink s) { sink = s; }
+
+        /** Detach only if the given sink is still the active one (Activity recreation safe). */
+        void clearSink(JsSink s) { if (sink == s) sink = null; }
+
+        private void js(String code) {
+            JsSink s = sink;
+            if (s != null) s.run(code);
+        }
+
+        private static String q(String s) { return JSONObject.quote(s == null ? "" : s); }
+
+        // ---------------------------------------------------------------- identity
+
+        static String key(String url) { return hash("SHA-256", url).substring(0, 24); }
+
+        private static String fileStem(String url) { return hash("SHA-1", url).substring(0, 16); }
+
+        private static String hash(String algo, String s) {
+            try {
+                byte[] d = java.security.MessageDigest.getInstance(algo).digest(s.getBytes(StandardCharsets.UTF_8));
+                StringBuilder b = new StringBuilder();
+                for (byte x : d) b.append(String.format(java.util.Locale.ROOT, "%02x", x & 255));
+                return b.toString();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        private int bump(String key) { return epochs.merge(key, 1, Integer::sum); }
+
+        private boolean stale(String key, int epoch, int gen) {
+            Integer cur = epochs.get(key);
+            return cur == null || cur != epoch || gen != generation.get();
+        }
+
+        // ---------------------------------------------------------------- public operations
+
+        /** Download (or reuse) every image for an article, then build the list thumbnail. */
+        void download(final String articleUrl, final List<String> urls, final String hero) {
+            final String key = key(articleUrl);
+            final int epoch = bump(key);
+            final int gen = generation.get();
+            queue.execute(() -> {
+                try {
+                    runDownload(articleUrl, key, epoch, gen, urls, hero);
+                } catch (Throwable t) {
+                    if (!stale(key, epoch, gen)) {
+                        js("window.imagesComplete(" + q(articleUrl) + "," + q("{\"key\":\"" + key
+                                + "\",\"thumb\":false,\"stored\":0,\"failed\":" + urls.size() + ",\"bytes\":0}") + ")");
+                    }
+                }
+            });
+        }
+
+        /** Keep only the thumbnail (creating it from the hero image if necessary). */
+        void archive(final String articleUrl, final String hero) {
+            final String key = key(articleUrl);
+            final int epoch = bump(key);
+            final int gen = generation.get();
+            queue.execute(() -> {
+                try {
+                    if (stale(key, epoch, gen)) return;
+                    File dir = new File(root, key);
+                    File thumb = new File(dir, THUMB);
+                    if (!thumb.isFile()) {
+                        dir.mkdirs();
+                        boolean made = false;
+                        Map<String, String> map = loadMap(dir);
+                        List<String> cands = new ArrayList<>();
+                        if (hero != null && map.containsKey(hero)) cands.add(map.get(hero));
+                        for (String f : map.values()) if (!cands.contains(f)) cands.add(f);
+                        for (int i = 0; i < cands.size() && i < 4 && !made; i++) {
+                            made = makeThumb(new File(dir, cands.get(i)), thumb);
+                        }
+                        if (!made && hero != null && (hero.startsWith("http://") || hero.startsWith("https://"))) {
+                            try {
+                                File f = fetch(hero, articleUrl, dir, new AtomicLong());
+                                made = makeThumb(f, thumb);
+                            } catch (Exception ignored) { }
+                        }
+                    }
+                    if (stale(key, epoch, gen)) return;
+                    long freed = deleteAllExcept(dir, THUMB);
+                    js("window.imagesArchived(" + q(articleUrl) + ","
+                            + q("{\"thumb\":" + thumb.isFile() + ",\"freed\":" + freed + "}") + ")");
+                } catch (Throwable ignored) { }
+            });
+        }
+
+        /** Remove everything stored for an article, thumbnail included. */
+        void delete(final String articleUrl) {
+            final String key = key(articleUrl);
+            bump(key);
+            queue.execute(() -> deleteRecursive(new File(root, key)));
+        }
+
+        /** JSON object: original image URL -> local file name. */
+        String imageMap(String articleUrl) {
+            File dir = new File(root, key(articleUrl));
+            Map<String, String> map = loadMap(dir);
+            return mapToJson(map);
+        }
+
+        /** Remove full-size images everywhere but keep thumbnails. */
+        void clearAll() {
+            generation.incrementAndGet();
+            queue.execute(() -> {
+                File[] dirs = root.listFiles();
+                if (dirs != null) {
+                    for (File d : dirs) if (d.isDirectory()) deleteAllExcept(d, THUMB);
+                }
+                js("window.offlineCleared()");
+            });
+        }
+
+        /** Delete directories whose article no longer exists. */
+        void cleanup(final Set<String> keep) {
+            if (keep == null || keep.isEmpty()) return; // never wipe everything on an empty list
+            queue.execute(() -> {
+                File[] dirs = root.listFiles();
+                if (dirs == null) return;
+                long now = System.currentTimeMillis();
+                for (File d : dirs) {
+                    if (d.isDirectory() && !keep.contains(d.getName())
+                            && now - d.lastModified() > ORPHAN_MIN_AGE_MS) {
+                        deleteRecursive(d);
+                    }
+                }
+            });
+        }
+
+        String stats() {
+            long bytes = 0;
+            int articles = 0;
+            File[] dirs = root.listFiles();
+            if (dirs != null) {
+                for (File d : dirs) {
+                    File[] fs = d.listFiles();
+                    if (fs == null) continue;
+                    boolean full = false;
+                    for (File f : fs) {
+                        bytes += f.length();
+                        String n = f.getName();
+                        if (!n.equals(THUMB) && !n.equals(MAP) && !n.endsWith(".tmp")) full = true;
+                    }
+                    if (full) articles++;
+                }
+            }
+            return "{\"bytes\":" + bytes + ",\"articles\":" + articles + "}";
+        }
+
+        /** Serves /offline/<key>/<file> to the app WebView. */
+        WebResourceResponse serve(String path) {
+            try {
+                while (path.startsWith("/")) path = path.substring(1);
+                String[] parts = path.split("/");
+                if (parts.length != 2) return notFound();
+                String name = parts[1];
+                if (!KEY_RE.matcher(parts[0]).matches() || !NAME_RE.matcher(name).matches() || name.startsWith(".")) {
+                    return notFound();
+                }
+                String mime = mimeFor(name);
+                File f = new File(new File(root, parts[0]), name);
+                if (mime == null || !f.isFile()) return notFound();
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Cache-Control", "no-cache");
+                return new WebResourceResponse(mime, null, 200, "OK", headers, new FileInputStream(f));
+            } catch (Exception e) {
+                return notFound();
+            }
+        }
+
+        private static WebResourceResponse notFound() {
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                    new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
+        }
+
+        // ---------------------------------------------------------------- download job
+
+        private void runDownload(String articleUrl, final String key, final int epoch, final int gen,
+                                 List<String> requested, String hero) throws Exception {
+            if (stale(key, epoch, gen)) return;
+            final File dir = new File(root, key);
+            dir.mkdirs();
+
+            final List<String> list = new ArrayList<>();
+            for (String u : new LinkedHashSet<>(requested)) {
+                if (u != null && (u.startsWith("http://") || u.startsWith("https://")) && list.size() < MAX_IMAGES) list.add(u);
+            }
+            final int total = list.size();
+
+            final Map<String, String> have = new ConcurrentHashMap<>();
+            long existing = 0;
+            for (Map.Entry<String, String> e : loadMap(dir).entrySet()) {
+                File f = new File(dir, e.getValue());
+                if (f.isFile() && list.contains(e.getKey())) {
+                    have.put(e.getKey(), e.getValue());
+                    existing += f.length();
+                }
+            }
+
+            final AtomicLong bytes = new AtomicLong(existing);
+            final AtomicInteger done = new AtomicInteger(), failed = new AtomicInteger();
+            final String referer = articleUrl;
+            ExecutorService pool = Executors.newFixedThreadPool(3, daemon("pouch-image-fetch"));
+            try {
+                List<Future<?>> futures = new ArrayList<>();
+                for (final String u : list) {
+                    futures.add(pool.submit(() -> {
+                        if (stale(key, epoch, gen)) return;
+                        if (!have.containsKey(u)) {
+                            try {
+                                File f = fetch(u, referer, dir, bytes);
+                                have.put(u, f.getName());
+                            } catch (Exception e) {
+                                failed.incrementAndGet();
+                            }
+                        }
+                        int d = done.incrementAndGet();
+                        if (!stale(key, epoch, gen)) {
+                            js("window.imagesProgress(" + q(referer) + "," + d + "," + total + ")");
+                        }
+                    }));
+                }
+                for (Future<?> f : futures) {
+                    try { f.get(); } catch (Exception ignored) { }
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+            if (stale(key, epoch, gen)) return;
+
+            Map<String, String> finalMap = new LinkedHashMap<>();
+            for (String u : list) if (have.containsKey(u)) finalMap.put(u, have.get(u));
+
+            Set<String> keep = new HashSet<>(finalMap.values());
+            keep.add(THUMB);
+            keep.add(MAP);
+            File[] files = dir.listFiles();
+            if (files != null) for (File f : files) if (!keep.contains(f.getName())) f.delete();
+            saveMap(dir, finalMap);
+
+            File thumb = new File(dir, THUMB);
+            List<String> cands = new ArrayList<>();
+            if (hero != null && finalMap.containsKey(hero)) cands.add(finalMap.get(hero));
+            for (String f : finalMap.values()) if (!cands.contains(f)) cands.add(f);
+            boolean haveThumb = false;
+            for (int i = 0; i < cands.size() && i < 6 && !haveThumb; i++) {
+                haveThumb = makeThumb(new File(dir, cands.get(i)), thumb);
+            }
+            if (!haveThumb) haveThumb = thumb.isFile();
+
+            if (stale(key, epoch, gen)) return;
+            js("window.imagesComplete(" + q(articleUrl) + "," + q("{\"key\":\"" + key + "\",\"thumb\":" + haveThumb
+                    + ",\"stored\":" + finalMap.size() + ",\"failed\":" + failed.get()
+                    + ",\"bytes\":" + bytes.get() + "}") + ")");
+        }
+
+        /** Download one image into dir. Verifies the bytes really are an image. */
+        private File fetch(String url, String referer, File dir, AtomicLong budget) throws IOException {
+            URL u = new URL(url);
+            HttpURLConnection c = null;
+            try {
+                for (int hop = 0; ; hop++) {
+                    if (hop > 5) throw new IOException("Too many redirects");
+                    String proto = u.getProtocol();
+                    if (!"http".equals(proto) && !"https".equals(proto)) throw new IOException("Blocked protocol");
+                    c = (HttpURLConnection) u.openConnection();
+                    c.setInstanceFollowRedirects(false);
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(20000);
+                    c.setRequestProperty("User-Agent", UA);
+                    c.setRequestProperty("Referer", referer);
+                    c.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+                    int code = c.getResponseCode();
+                    if (code >= 300 && code < 400) {
+                        String loc = c.getHeaderField("Location");
+                        c.disconnect();
+                        c = null;
+                        if (loc == null) throw new IOException("Redirect without Location");
+                        u = new URL(u, loc);
+                        continue;
+                    }
+                    if (code != 200) throw new IOException("HTTP " + code);
+                    break;
+                }
+                long declared = c.getContentLengthLong();
+                if (declared > MAX_IMAGE_BYTES) throw new IOException("Image too large");
+                ByteArrayOutputStream bos = new ByteArrayOutputStream(declared > 0 ? (int) declared : 32768);
+                try (InputStream in = c.getInputStream()) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        bos.write(buf, 0, n);
+                        if (bos.size() > MAX_IMAGE_BYTES) throw new IOException("Image too large");
+                    }
+                }
+                byte[] data = bos.toByteArray();
+                String ext = sniff(data);
+                if (ext == null) throw new IOException("Not an image");
+                if (budget.addAndGet(data.length) > MAX_ARTICLE_BYTES) {
+                    budget.addAndGet(-data.length);
+                    throw new IOException("Article image budget reached");
+                }
+                File out = new File(dir, fileStem(url) + "." + ext);
+                File tmp = new File(dir, out.getName() + ".tmp");
+                try (FileOutputStream fo = new FileOutputStream(tmp)) {
+                    fo.write(data);
+                }
+                if (!tmp.renameTo(out)) {
+                    tmp.delete();
+                    budget.addAndGet(-data.length);
+                    throw new IOException("Could not store image");
+                }
+                return out;
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }
+
+        // ---------------------------------------------------------------- helpers
+
+        static String sniff(byte[] b) {
+            int n = b.length;
+            if (n >= 3 && (b[0] & 255) == 0xFF && (b[1] & 255) == 0xD8 && (b[2] & 255) == 0xFF) return "jpg";
+            if (n >= 8 && (b[0] & 255) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return "png";
+            if (n >= 6 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F' && b[3] == '8') return "gif";
+            if (n >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                    && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') return "webp";
+            if (n >= 12 && b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p'
+                    && b[8] == 'a' && b[9] == 'v' && b[10] == 'i' && b[11] == 'f') return "avif";
+            if (n >= 2 && b[0] == 'B' && b[1] == 'M') return "bmp";
+            return null;
+        }
+
+        static String mimeFor(String name) {
+            String n = name.toLowerCase(java.util.Locale.ROOT);
+            if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+            if (n.endsWith(".png")) return "image/png";
+            if (n.endsWith(".gif")) return "image/gif";
+            if (n.endsWith(".webp")) return "image/webp";
+            if (n.endsWith(".avif")) return "image/avif";
+            if (n.endsWith(".bmp")) return "image/bmp";
+            return null;
+        }
+
+        /** Centre-cropped 160x128 JPEG. Returns false for missing, undecodable or icon-sized images. */
+        private static boolean makeThumb(File src, File out) {
+            Bitmap bmp = null, thumb = null;
+            try {
+                if (src == null || !src.isFile()) return false;
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(src.getPath(), bounds);
+                if (bounds.outWidth < 100 || bounds.outHeight < 80) return false;
+                int sample = 1;
+                while (bounds.outWidth / (sample * 2) >= THUMB_W * 2 && bounds.outHeight / (sample * 2) >= THUMB_H * 2) sample *= 2;
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = sample;
+                bmp = BitmapFactory.decodeFile(src.getPath(), opts);
+                if (bmp == null) return false;
+                thumb = Bitmap.createBitmap(THUMB_W, THUMB_H, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(thumb);
+                canvas.drawColor(Color.WHITE);
+                float scale = Math.max((float) THUMB_W / bmp.getWidth(), (float) THUMB_H / bmp.getHeight());
+                float dw = bmp.getWidth() * scale, dh = bmp.getHeight() * scale;
+                canvas.drawBitmap(bmp, null,
+                        new RectF((THUMB_W - dw) / 2f, (THUMB_H - dh) / 2f, (THUMB_W + dw) / 2f, (THUMB_H + dh) / 2f),
+                        new Paint(Paint.FILTER_BITMAP_FLAG));
+                File tmp = new File(out.getParentFile(), THUMB + ".tmp");
+                boolean ok;
+                try (FileOutputStream fo = new FileOutputStream(tmp)) {
+                    ok = thumb.compress(Bitmap.CompressFormat.JPEG, 72, fo);
+                }
+                if (!ok || !tmp.renameTo(out)) {
+                    tmp.delete();
+                    return false;
+                }
+                return true;
+            } catch (Throwable t) { // includes OutOfMemoryError
+                return false;
+            } finally {
+                if (bmp != null) bmp.recycle();
+                if (thumb != null) thumb.recycle();
+            }
+        }
+
+        private static boolean validName(String n) {
+            return n != null && NAME_RE.matcher(n).matches() && !n.startsWith(".") && !n.equals(MAP) && !n.equals(THUMB);
+        }
+
+        private static Map<String, String> loadMap(File dir) {
+            Map<String, String> m = new LinkedHashMap<>();
+            File f = new File(dir, MAP);
+            if (!f.isFile()) return m;
+            try {
+                String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+                JSONObject o = new JSONObject(s);
+                Iterator<String> it = o.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    String v = o.optString(k, "");
+                    if (validName(v)) m.put(k, v);
+                }
+            } catch (Exception ignored) { }
+            return m;
+        }
+
+        private static String mapToJson(Map<String, String> m) {
+            StringBuilder b = new StringBuilder("{");
+            boolean first = true;
+            for (Map.Entry<String, String> e : m.entrySet()) {
+                if (!first) b.append(',');
+                first = false;
+                b.append(JSONObject.quote(e.getKey())).append(':').append(JSONObject.quote(e.getValue()));
+            }
+            return b.append('}').toString();
+        }
+
+        private static void saveMap(File dir, Map<String, String> m) throws IOException {
+            File tmp = new File(dir, MAP + ".tmp");
+            try (FileOutputStream fo = new FileOutputStream(tmp)) {
+                fo.write(mapToJson(m).getBytes(StandardCharsets.UTF_8));
+            }
+            if (!tmp.renameTo(new File(dir, MAP))) {
+                tmp.delete();
+                throw new IOException("Could not write image map");
+            }
+        }
+
+        /** Deletes everything in dir except one file name. Returns bytes freed. Removes dir if it ends up empty. */
+        private static long deleteAllExcept(File dir, String keepName) {
+            long freed = 0;
+            File[] files = dir.listFiles();
+            if (files == null) return 0;
+            for (File f : files) {
+                if (f.getName().equals(keepName)) continue;
+                long len = f.length();
+                if (f.isDirectory()) deleteRecursive(f);
+                else if (f.delete()) freed += len;
+            }
+            String[] left = dir.list();
+            if (left != null && left.length == 0) dir.delete();
+            return freed;
+        }
+
+        private static void deleteRecursive(File f) {
+            File[] kids = f.listFiles();
+            if (kids != null) for (File k : kids) deleteRecursive(k);
+            f.delete();
+        }
+    }
+
     public class Bridge {
+        @JavascriptInterface public String articleKey(String url) { return url == null ? "" : OfflineStore.key(url); }
+        @JavascriptInterface public void downloadImages(String url, String urlsJson, String hero) {
+            if (url == null || urlsJson == null) return;
+            try {
+                JSONArray arr = new JSONArray(urlsJson);
+                List<String> list = new ArrayList<>();
+                for (int i = 0; i < arr.length() && i < 500; i++) list.add(arr.getString(i));
+                offline.download(url, list, hero);
+            } catch (Exception ignored) { }
+        }
+        @JavascriptInterface public void archiveImages(String url, String hero) { if (url != null) offline.archive(url, hero); }
+        @JavascriptInterface public void deleteImages(String url) { if (url != null) offline.delete(url); }
+        @JavascriptInterface public String imageMap(String url) { return url == null ? "{}" : offline.imageMap(url); }
+        @JavascriptInterface public String offlineStats() { return offline.stats(); }
+        @JavascriptInterface public void clearOfflineImages() { offline.clearAll(); }
+        @JavascriptInterface public void cleanupOfflineImages(String keysJson) {
+            if (keysJson == null) return;
+            try {
+                JSONArray arr = new JSONArray(keysJson);
+                Set<String> keep = new HashSet<>();
+                for (int i = 0; i < arr.length(); i++) keep.add(arr.getString(i));
+                offline.cleanup(keep);
+            } catch (Exception ignored) { }
+        }
         @JavascriptInterface public void saveRawCapture(String url,String raw,String extracted,String custom){MainActivity.this.saveRawCapture(url,raw,extracted,custom);}
         @JavascriptInterface public void exportDiagnosticsZip(String json){MainActivity.this.exportDiagnosticsZip(json);}
         @JavascriptInterface public void exportArticlePng() { handler.post(() -> MainActivity.this.exportArticlePng()); }
@@ -426,6 +979,7 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         if (captureTimeout != null) handler.removeCallbacks(captureTimeout);
         if (extractor != null) extractor.destroy();
+        if (offline != null) offline.clearSink(offlineSink);
         if (ui != null) ui.destroy();
         super.onDestroy();
     }
