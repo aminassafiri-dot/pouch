@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private static OfflineStore STORE;
     private OfflineStore offline;
     private OfflineStore.JsSink offlineSink;
+    private static final int REQ_PICK_BACKUP = 7101;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -924,7 +925,142 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------------------------------------------------------- backup / restore / share
+
+    /** Result of the Android file picker started by Bridge.pickBackup(). */
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_PICK_BACKUP || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        new Thread(() -> {
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new IOException("Could not open the file");
+                String text = BackupUtil.readCapped(in);
+                js("window.backupLoaded(" + JSONObject.quote(displayName(uri)) + "," + JSONObject.quote(text) + ")");
+            } catch (Exception | OutOfMemoryError e) {
+                js("window.backupLoadFailed(" + JSONObject.quote(String.valueOf(e.getMessage())) + ")");
+            }
+        }).start();
+    }
+
+    private String displayName(Uri uri) {
+        String name = "backup file";
+        try (android.database.Cursor c = getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                String n = c.getString(0);
+                if (n != null && !n.isEmpty()) name = n;
+            }
+        } catch (Exception ignored) { }
+        return name;
+    }
+
+    private void saveBackupFile(final String name, final String json) {
+        new Thread(() -> {
+            Uri uri = null;
+            String error = null, savedAs = name;
+            try {
+                if (!BackupUtil.validFileName(name)) throw new IOException("Invalid file name");
+                if (json == null || json.isEmpty()) throw new IOException("Nothing to save");
+                byte[] data = json.getBytes(StandardCharsets.UTF_8);
+                if (data.length > BackupUtil.MAX_BYTES) throw new IOException("Backup is too large");
+                if (Build.VERSION.SDK_INT < 29) throw new IOException("Saving backups needs Android 10 or newer");
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                values.put(MediaStore.Downloads.MIME_TYPE, "application/json");
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                values.put(MediaStore.Downloads.IS_PENDING, 1);
+                uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new IOException("Cannot create the file");
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out == null) throw new IOException("Cannot open the file");
+                    out.write(data);
+                }
+                values.clear();
+                values.put(MediaStore.Downloads.IS_PENDING, 0);
+                getContentResolver().update(uri, values, null, null);
+                // Android renames the file if one with this name exists, so report the real name.
+                try (android.database.Cursor c = getContentResolver().query(uri, new String[]{MediaStore.Downloads.DISPLAY_NAME}, null, null, null)) {
+                    if (c != null && c.moveToFirst() && c.getString(0) != null) savedAs = c.getString(0);
+                } catch (Exception ignored) { }
+            } catch (Exception e) {
+                error = String.valueOf(e.getMessage());
+                if (uri != null) {
+                    try { getContentResolver().delete(uri, null, null); } catch (Exception ignored) { }
+                }
+            }
+            js("window.backupSaved(" + (error == null) + "," + JSONObject.quote(error == null ? savedAs : error) + ")");
+        }).start();
+    }
+
+    /** Small, dependency-free helpers for backup files (unit-tested on a desktop JVM). */
+    static final class BackupUtil {
+        static final int MAX_BYTES = 20 * 1024 * 1024;
+        private static final java.util.regex.Pattern NAME =
+                java.util.regex.Pattern.compile("pouch-backup-\\d{4}-\\d{2}-\\d{2}\\.json");
+
+        /** Only the exact name the page generates is accepted, so a page script cannot pick arbitrary file names. */
+        static boolean validFileName(String name) {
+            return name != null && NAME.matcher(name).matches();
+        }
+
+        /** Reads a UTF-8 text stream, refusing anything bigger than MAX_BYTES. */
+        static String readCapped(InputStream in) throws IOException {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(65536);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                bos.write(buf, 0, n);
+                if (bos.size() > MAX_BYTES) throw new IOException("That file is larger than 20 MB, so it is not a Pouch backup");
+            }
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        }
+
+        static boolean isWebUrl(String url) {
+            if (url == null || url.length() > 4000) return false;
+            try {
+                URL u = new URL(url);
+                String p = u.getProtocol();
+                String h = u.getHost();
+                return ("http".equals(p) || "https".equals(p)) && h != null && !h.isEmpty();
+            } catch (Exception e) {
+                return false;
+            }
+        }
+    }
+
     public class Bridge {
+        @JavascriptInterface public void saveBackup(String name, String json) { saveBackupFile(name, json); }
+        @JavascriptInterface public void pickBackup() {
+            handler.post(() -> {
+                try {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                    startActivityForResult(pick, REQ_PICK_BACKUP);
+                } catch (Exception e) {
+                    js("window.backupLoadFailed(" + JSONObject.quote("No file picker is available") + ")");
+                }
+            });
+        }
+        @JavascriptInterface public void shareLink(final String url, final String title) {
+            handler.post(() -> {
+                try {
+                    if (!BackupUtil.isWebUrl(url)) return;
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_TEXT, url);
+                    if (title != null && !title.isEmpty()) send.putExtra(Intent.EXTRA_SUBJECT, title);
+                    Intent chooser = Intent.createChooser(send, "Share link");
+                    // Pouch accepts shared links itself, so keep it out of its own share list.
+                    if (Build.VERSION.SDK_INT >= 24) {
+                        chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[]{new ComponentName(MainActivity.this, ShareActivity.class)});
+                    }
+                    startActivity(chooser);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "Could not open the share list", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
         @JavascriptInterface public String articleKey(String url) { return url == null ? "" : OfflineStore.key(url); }
         @JavascriptInterface public void downloadImages(String url, String urlsJson, String hero) {
             if (url == null || urlsJson == null) return;
