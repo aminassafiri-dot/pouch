@@ -67,9 +67,10 @@ body.dark .readerbar,body.dark .appearance-panel{background:#152331}
 .reader-aa{font:500 22px/1 system-ui, sans-serif;letter-spacing:-1px}
 body.dark .readerbar{background:#152331!important;border-bottom-color:#344454!important}body.dark .reader-icon{color:#e6edf3!important}
 .row-title.long-title{-webkit-line-clamp:4!important}.article-preview{font-size:12px;line-height:1.4;color:#8795a2;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.setting-toggle{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:10px 0;font-size:14px}.setting-toggle input{width:20px;height:20px;accent-color:#218a75}.settings-bottom{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:22px;padding-top:15px;border-top:1px solid #e2e8ed}.settings-bottom button{font-size:12px;padding:11px 4px}.reader-meta{line-height:1.5}.img-state:empty{display:none}.thumb img{display:block}.offline-box{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 4px;margin-top:6px;border-top:1px solid #e2e8ed}.offline-text strong{font-size:14px}.offline-text .hint{margin:3px 0 0}.offline-box .btn{flex-shrink:0;min-width:92px;font-size:13px}body.dark .offline-box{border-color:#344454}
+.box{max-height:calc(100vh - 36px);max-height:calc(100dvh - 36px);overflow-y:auto;-webkit-overflow-scrolling:touch}.field,textarea{-webkit-user-select:text;user-select:text}textarea{font:inherit}.backup-box{padding:14px 0 4px;margin-top:6px;border-top:1px solid #e2e8ed}.backup-box strong{font-size:14px}.backup-box .hint{margin:3px 0 2px}.backup-buttons{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:8px}.backup-buttons button{font-size:13px;padding:11px 4px}body.dark .backup-box{border-color:#344454}.rs-lines{margin:12px 0 4px}.rs-lines div{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid #e4e9ed;font-size:13px}.rs-lines b{font-weight:700;white-space:nowrap}.rs-lines .rs-total{border-bottom:0;font-size:14px}.rs-lines .rs-total b{color:#218a75}body.dark .rs-lines div{border-color:#344454}#highlight-action{left:12px;right:12px;width:auto;display:flex;gap:10px;padding:0;border:0;border-radius:0;background:transparent;z-index:40}.status{pointer-events:none}#highlight-action[hidden]{display:none!important}#highlight-action button{flex:1;border:0;border-radius:20px;background:#218a75;color:#fff;padding:12px 8px;font-weight:700;font-size:14px;box-shadow:0 4px 14px #0003}#highlight-action button+button{background:#fff;color:#218a75;box-shadow:inset 0 0 0 2px #218a75,0 4px 14px #0003}mark.saved-highlight.has-note{box-shadow:inset 0 -2px 0 #d49a00}.hl-note{margin-top:7px;padding:8px 10px;background:#f1f6f4;border-radius:8px;font-size:13px;line-height:1.45;color:#33495a;white-space:pre-wrap}body.dark .hl-note{background:#243544;color:#d5e1ea}.hl-quote{margin:4px 0 10px;padding-left:10px;border-left:3px solid #ffe58a;font-size:13px;line-height:1.45;color:#53687a}.hl-note-input{resize:vertical;min-height:92px;margin:0}.hl-actions{display:flex;align-items:center;gap:8px;margin-top:14px}.hl-spacer{flex:1}.hl-remove{color:#b33636;border-color:#ecc8c8}body.dark .hl-quote{color:#a9bccb}
 </style></head><body><div id="app"></div><script>
 'use strict';
-const APP_VERSION='4.1.0';
+const APP_VERSION='4.2.0';
 const DEFAULT_UPDATE_URL='https://aminassafiri-dot.github.io/pouch/index.html';
 const KEY='pouch_articles_v1',PREF='pouch_preferences_v1';
 let articles=load(KEY,[]),prefs=load(PREF,{theme:'light',font:17,line:1.6,family:'Georgia',listSort:'added',partialFirst:true,showPreview:false,listFont:14,longTitles:false}),filter='inbox',current=localStorage.getItem('pouch_active_article')||null,dialog=null,barHidden=false,pressTimer=null,pressStart=null,suppressClick=false,progressTimer=null,undoDelete=null,activeGesture=null,captureAttempts={};
@@ -78,7 +79,7 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(articles))}catch(e){
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function host(u){try{return new URL(u).hostname.replace(/^www\./,'')}catch{return 'website'}}
 function date(t){return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'})}
-function toast(m){document.querySelector('.status')?.remove();let e=document.createElement('div');e.className='status';e.textContent=m;document.body.append(e);setTimeout(()=>e.remove(),3000)}
+function toast(m,ms=3000){document.querySelector('.status')?.remove();let e=document.createElement('div');e.className='status';e.textContent=m;const hb=document.getElementById('highlight-action');if(hb&&!hb.hidden)e.style.bottom='84px';document.body.append(e);setTimeout(()=>e.remove(),ms)}
 function normal(u){try{let v=new URL(u.trim());if(!['http:','https:'].includes(v.protocol))return null;v.hash='';return v.href}catch{return null}}
 /* The extractor below is sent to the Android WebView. Change it here without changing native Java. */
 function articleExtractor(){
@@ -429,7 +430,7 @@ function applySavedHighlights(html,highlights){
   for(const h of matches){
    const walker=d.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n,offset=0,begin=null,finish=null;
    while((n=walker.nextNode())){const next=offset+n.textContent.length;if(begin===null&&h.start>=offset&&h.start<next)begin=[n,h.start-offset];if(h.end>offset&&h.end<=next){finish=[n,h.end-offset];break}offset=next}
-   if(begin&&finish){try{const r=d.createRange();r.setStart(...begin);r.setEnd(...finish);const mark=d.createElement('mark');mark.className='saved-highlight';r.surroundContents(mark)}catch{}}
+   if(begin&&finish){try{const r=d.createRange();r.setStart(...begin);r.setEnd(...finish);const mark=d.createElement('mark');mark.className='saved-highlight'+(h.note?' has-note':'');mark.setAttribute('data-hid',h.id||'');r.surroundContents(mark)}catch{}}
   }
  }
  return d.body.innerHTML;
@@ -449,6 +450,8 @@ function exportArticlePng(){
 function fontChange(delta){prefs.font=Math.max(13,Math.min(29,prefs.font+delta));localStorage.setItem(PREF,JSON.stringify(prefs));document.querySelector('.reading')?.style.setProperty('font-size',prefs.font+'px')}
 function toggleReaderBar(e){
  if(e.target.closest('a,button,input,select,.appearance-panel'))return;
+ const mk=e.target.closest&&e.target.closest('mark.saved-highlight');
+ if(mk&&mk.dataset.hid){editHighlight(current,mk.dataset.hid);return}
  barHidden=!barHidden;
  const bar=document.querySelector('.readerbar'),reader=document.querySelector('.reader');
  bar?.classList.toggle('hidden',barHidden);reader?.classList.toggle('toolbar-hidden',barHidden);
@@ -458,7 +461,7 @@ function render(){
  document.body.classList.toggle('dark',prefs.theme==='dark');const root=document.getElementById('app');
  if(current){const a=articles.find(x=>x.url===current);if(!a){current=null;localStorage.removeItem('pouch_active_article');return render()}
  let body=safeHTML(cleanArticleHTML(a.html||''));if(a.highlights?.length)body=applySavedHighlights(body,a.highlights);let imgs=[...new DOMParser().parseFromString(body,'text/html').querySelectorAll('img')].map(x=>x.src);let hero=a.image&&!imgs.includes(a.image)?`<img class="hero" src="${esc(localSrc(a,a.image))}" data-orig="${esc(a.image)}" alt="">`:'';body=localizeImages(body,a);
- root.innerHTML=`<div class="reader ${barHidden?'toolbar-hidden':''}"><div class="readerbar ${barHidden?'hidden':''}"><button class="reader-icon" onclick="goBack()" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><div class="fonttools"><button class="reader-icon" aria-label="Save article as PNG" title="Save PNG" onclick="exportArticlePng()"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 18 6-6 4 4 3-3 4 5"/></svg></button><button class="reader-icon" aria-label="Recapture article" title="Recapture" onclick="recapture()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6.2"/><path d="M20 4v7h-7"/></svg></button><button class="reader-icon reader-aa" onclick="readerOptions()" aria-label="Reading appearance" title="Reading appearance">Aa</button></div></div><button id="highlight-action" hidden onclick="saveHighlight()">Highlight selected text</button><div class="reading" onclick="toggleReaderBar(event)" style="font-size:${prefs.font}px;line-height:${prefs.line||1.6};font-family:${esc(prefs.family||'Georgia')}"><h1>${esc(a.title)}</h1><div class="reader-meta">${esc(a.site)}${a.author?' · '+esc(a.author):''}${articlePublished(a)?' · '+esc(articlePublished(a)):''} · ${readingTime(a)} min read · <span id="reading-progress">${a.progress||0}%</span></div>${hero}${a.state==='queued'?'<p>'+esc(a.captureStage||'Capturing article…')+'</p>':a.state==='failed'?'<p>Could not extract this article. Tap the refresh icon in the toolbar to retry after the cooldown.</p>':body||'<p>No article content yet.</p>'}<p class="original"><a href="${esc(a.url)}">Open original article ↗</a></p><button class="archive-bottom" onclick="archiveCurrent()">Archive article</button></div></div>`;setTimeout(enableReaderGestures,0);return;
+ root.innerHTML=`<div class="reader ${barHidden?'toolbar-hidden':''}"><div class="readerbar ${barHidden?'hidden':''}"><button class="reader-icon" onclick="goBack()" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><div class="fonttools"><button class="reader-icon" aria-label="Save article as PNG" title="Save PNG" onclick="exportArticlePng()"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 18 6-6 4 4 3-3 4 5"/></svg></button><button class="reader-icon" aria-label="Recapture article" title="Recapture" onclick="recapture()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6.2"/><path d="M20 4v7h-7"/></svg></button><button class="reader-icon" aria-label="Share link" title="Share link" onclick="shareArticle()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg></button><button class="reader-icon reader-aa" onclick="readerOptions()" aria-label="Reading appearance" title="Reading appearance">Aa</button></div></div><div id="highlight-action" hidden onmousedown="event.preventDefault()"><button type="button" onclick="saveHighlight()">Highlight</button><button type="button" onclick="saveHighlight(true)">Highlight + note</button></div><div class="reading" onclick="toggleReaderBar(event)" style="font-size:${prefs.font}px;line-height:${prefs.line||1.6};font-family:${esc(prefs.family||'Georgia')}"><h1>${esc(a.title)}</h1><div class="reader-meta">${esc(a.site)}${a.author?' · '+esc(a.author):''}${articlePublished(a)?' · '+esc(articlePublished(a)):''} · ${readingTime(a)} min read · <span id="reading-progress">${a.progress||0}%</span></div>${hero}${a.state==='queued'?'<p>'+esc(a.captureStage||'Capturing article…')+'</p>':a.state==='failed'?'<p>Could not extract this article. Tap the refresh icon in the toolbar to retry after the cooldown.</p>':body||'<p>No article content yet.</p>'}<p class="original"><a href="${esc(a.url)}">Open original article ↗</a></p><button class="archive-bottom" onclick="archiveCurrent()">Archive article</button></div></div>`;setTimeout(enableReaderGestures,0);return;
  }
  const unread=articles.filter(a=>!a.archived).length;
  const list=articles.filter(a=>filter==='archive'?a.archived:!a.archived).sort((a,b)=>{
@@ -474,7 +477,8 @@ function render(){
  const front=entry.querySelector('.highlight-front'),back=entry.querySelector('.highlight-swipe-back');let start=0,dx=0,active=false;
  front.addEventListener('touchstart',e=>{start=e.touches[0].clientX;dx=0;active=true},{passive:true});
  front.addEventListener('touchmove',e=>{if(!active)return;dx=Math.max(0,Math.min(115,e.touches[0].clientX-start));front.style.transition='none';front.style.transform='translateX('+dx+'px)';back.style.background=dx>90?'#b7222b':'#f6dada';back.style.color=dx>90?'white':'#a52b34';back.style.width=dx+'px'},{passive:true});
- front.addEventListener('touchend',()=>{active=false;front.style.transition='transform .17s';front.style.transform='';if(dx>90)highlightDelete(decodeURIComponent(entry.dataset.url),Number(entry.dataset.index))},{passive:true});
+ front.addEventListener('click',()=>{if(dx>6)return;editHighlight(decodeURIComponent(entry.dataset.url),entry.dataset.hid)});
+ front.addEventListener('touchend',()=>{active=false;front.style.transition='transform .17s';front.style.transform='';if(dx>90)removeHighlight(decodeURIComponent(entry.dataset.url),entry.dataset.hid)},{passive:true});
 });
  root.querySelectorAll('.swipe-shell').forEach(shell=>{
   const row=shell.querySelector('.article-row'),back=shell.querySelector('.swipe-back');
@@ -541,32 +545,73 @@ function readerOptions(){
 }
 function closeAppearancePanel(panel){panel=panel||document.getElementById('appearance-panel');if(!panel)return;panel.style.transition='transform 170ms ease-in,opacity 170ms';panel.style.transform='translate3d(0,-105%,0)';panel.style.opacity='0';setTimeout(()=>panel.remove(),180)}
 function highlightsMarkup(){
- const items=articles.flatMap(a=>(a.highlights||[]).map((h,i)=>({h,i,a}))).sort((x,y)=>y.h.date-x.h.date);
- return `<div class="highlights-view">${items.length?items.map(({h,i,a})=>`<div class="highlight-entry" data-url="${esc(encodeURIComponent(a.url))}" data-index="${i}"><div class="highlight-swipe-back">×</div><div class="highlight-front"><div>${esc(h.text)}</div><small>${esc(a.title)} · ${new Date(h.date).toLocaleDateString()}</small></div></div>`).join(''):'<div class="empty">No highlights yet. Select text in an article to save a highlight.</div>'}</div>`;
+ const items=articles.flatMap(a=>(a.highlights||[]).map(h=>({h,a}))).sort((x,y)=>y.h.date-x.h.date);
+ return `<div class="highlights-view">${items.length?items.map(({h,a})=>`<div class="highlight-entry" data-url="${esc(encodeURIComponent(a.url))}" data-hid="${esc(h.id||'')}"><div class="highlight-swipe-back">\u00d7</div><div class="highlight-front"><div>${esc(h.text)}</div>${h.note?`<div class="hl-note">${esc(h.note)}</div>`:''}<small>${esc(a.title)} \u00b7 ${new Date(h.date).toLocaleDateString()}</small></div></div>`).join(''):'<div class="empty">No highlights yet. Select text in an article to save a highlight.</div>'}</div>`;
 }
 function renderHighlightsTab(root,unread){filter='highlights';render()}
 function showHighlights(){filter='highlights';current=null;render()}
-function highlightDelete(url,index){const a=articles.find(x=>x.url===url);if(!a||!a.highlights)return;a.highlights.splice(index,1);save();render()}
-function saveHighlight(){
- const selection=window.getSelection();if(!selection||selection.isCollapsed||!current)return;
- const text=selection.toString().replace(/\s+/g,' ').trim();if(!text)return;
- const a=articles.find(x=>x.url===current);if(!a)return;
+function newHid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
+function ensureHighlightIds(){let changed=false;for(const a of articles)for(const h of (a.highlights||[]))if(!h.id){h.id=newHid();changed=true}if(changed)save()}
+let pendingSel=null;
+function readSelection(){
+ const selection=window.getSelection();
+ if(!selection||selection.isCollapsed||!selection.rangeCount||!current)return null;
+ const text=selection.toString().replace(/\s+/g,' ').trim();if(!text)return null;
  const range=selection.getRangeAt(0),reading=document.querySelector('.reading');
- if(!reading?.contains(range.commonAncestorContainer))return;
+ if(!reading||!reading.contains(range.commonAncestorContainer))return null;
  const root=range.startContainer.parentElement?.closest('p,li,blockquote');
  const endRoot=range.endContainer.parentElement?.closest('p,li,blockquote');
- if(!root||root!==endRoot){toast('Select text within one paragraph');return}
+ if(!root||root!==endRoot)return {error:'Select text within one paragraph'};
+ // Range.toString() is the raw text of the nodes, so these offsets always match root.textContent.
  const pre=range.cloneRange();pre.selectNodeContents(root);pre.setEnd(range.startContainer,range.startOffset);
- const start=pre.toString().length,end=start+selection.toString().length;
- const existing=a.highlights||[];
- if(existing.some(h=>h.text===text&&h.context===root.textContent)){toast('Already highlighted');selection.removeAllRanges();return}
- (a.highlights||(a.highlights=[])).push({text,context:root.textContent,start,end,date:Date.now()});
- save();selection.removeAllRanges();render();toast('Highlight saved');
+ const upto=range.cloneRange();upto.selectNodeContents(root);upto.setEnd(range.endContainer,range.endOffset);
+ return {url:current,text,context:root.textContent,start:pre.toString().length,end:upto.toString().length};
+}
+function clearSelection(){try{window.getSelection()?.removeAllRanges()}catch{}pendingSel=null}
+function refreshAfterHighlightChange(msg){
+ if(current){const y=scrollY;render();scrollTo(0,y)}else render();
+ if(msg)toast(msg);
+}
+function noteEditor(o){
+ const q=o.quote.length>240?o.quote.slice(0,240)+'\u2026':o.quote;
+ modal(`<h2>${esc(o.title)}</h2><div class="hl-quote">${esc(q)}</div><textarea id="hl-note" class="field hl-note-input" rows="4" maxlength="1000" placeholder="Write a note (optional)">${esc(o.note||'')}</textarea><div class="hl-actions">${o.onRemove?'<button type="button" class="btn hl-remove" id="hl-remove">Remove highlight</button>':''}<span class="hl-spacer"></span><button type="button" class="btn" id="hl-cancel">Cancel</button><button type="button" class="primary" id="hl-save">Save</button></div>`);
+ const ta=document.getElementById('hl-note');
+ document.getElementById('hl-cancel').onclick=closeModal;
+ document.getElementById('hl-save').onclick=()=>{const v=ta.value.trim().slice(0,1000);closeModal();o.onSave(v)};
+ if(o.onRemove)document.getElementById('hl-remove').onclick=()=>{closeModal();o.onRemove()};
+ setTimeout(()=>ta.focus(),60);
+}
+function editHighlight(url,id){
+ const a=articles.find(x=>x.url===url),h=a&&(a.highlights||[]).find(x=>x.id===id);if(!h)return;
+ noteEditor({title:h.note?'Edit note':'Add a note',quote:h.text,note:h.note||'',
+  onSave:note=>{if(note)h.note=note;else delete h.note;save();refreshAfterHighlightChange('Note saved')},
+  onRemove:()=>removeHighlight(url,id)});
+}
+function removeHighlight(url,id){
+ const a=articles.find(x=>x.url===url);if(!a||!a.highlights)return;
+ const i=a.highlights.findIndex(x=>x.id===id);if(i<0)return;
+ a.highlights.splice(i,1);save();refreshAfterHighlightChange('Highlight removed');
+}
+function saveHighlight(withNote){
+ let sel=readSelection();
+ if(!sel&&pendingSel&&pendingSel.url===current&&Date.now()-pendingSel.at<15000)sel=pendingSel;
+ if(!sel){toast('Select some text first');return}
+ if(sel.error){toast(sel.error);return}
+ const a=articles.find(x=>x.url===current);if(!a)return;
+ const dup=(a.highlights||[]).find(h=>h.text===sel.text&&h.context===sel.context);
+ clearSelection();
+ if(dup){if(withNote)editHighlight(a.url,dup.id);else toast('Already highlighted');return}
+ const commit=note=>{
+  const h={id:newHid(),text:sel.text,context:sel.context,start:sel.start,end:sel.end,date:Date.now()};
+  if(note)h.note=note;
+  (a.highlights||(a.highlights=[])).push(h);save();refreshAfterHighlightChange('Highlight saved');
+ };
+ if(withNote)noteEditor({title:'Add a note',quote:sel.text,note:'',onSave:commit});else commit('');
 }
 function enableReaderGestures(){
  const reading=document.querySelector('.reading');if(!reading)return;
  reading.addEventListener('contextmenu',e=>e.preventDefault());
- document.onselectionchange=()=>{if(!current)return;const sel=window.getSelection(),bar=document.getElementById('highlight-action');if(bar)bar.hidden=!sel||sel.isCollapsed||!sel.toString().trim()};
+ document.onselectionchange=()=>{if(!current)return;const sel=window.getSelection(),bar=document.getElementById('highlight-action');if(!bar)return;const has=!!sel&&!sel.isCollapsed&&!!sel.toString().trim();if(has){const r=readSelection();if(r&&!r.error)pendingSel={...r,at:Date.now()};bar.hidden=false;clearTimeout(bar._t)}else{clearTimeout(bar._t);bar._t=setTimeout(()=>{const s2=window.getSelection();if(!s2||s2.isCollapsed)bar.hidden=true},450)}};
 }
 function showStats(){
  const now=new Date(),months=[];
@@ -581,7 +626,7 @@ function showStats(){
  modal(`<h2>Reading statistics</h2><div class="statgrid"><div><strong>${read}</strong><span>Total read</span></div><div><strong>${hours}</strong><span>Hours spent*</span></div><div><strong>${unread}</strong><span>Unread</span></div></div><h3>Last 6 months (${months.reduce((n,m)=>n+m.read,0)} read | ${months.reduce((n,m)=>n+m.added,0)} added)</h3>${chart}<div class="chart-legend"><span style="color:#2986d7">● Articles added</span><span style="color:#218a75">● Articles read</span></div><p class="hint">*Estimated from reading time and saved progress. Deleted articles are not included in historical counts.</p><div class="buttons"><button class="btn" onclick="closeModal()">Close</button></div>`)
 }
 window.goBack=()=>{if(current)recordProgress();if(dialog){closeModal();return}if(current){current=null;localStorage.removeItem('pouch_active_article');barHidden=false;filter='inbox';render();return}filter='inbox';render()};
-function modal(s){closeModal();dialog=document.createElement('div');dialog.className='modal';dialog.innerHTML='<div class="box">'+s+'</div>';dialog.onclick=e=>{if(e.target===dialog)closeModal()};document.body.append(dialog)}
+function modal(s){closeModal();const hb=document.getElementById('highlight-action');if(hb)hb.hidden=true;dialog=document.createElement('div');dialog.className='modal';dialog.innerHTML='<div class="box">'+s+'</div>';dialog.onclick=e=>{if(e.target===dialog)closeModal()};document.body.append(dialog)}
 function closeModal(){dialog?.remove();dialog=null}
 function showAdd(){modal(`<h2>Save an article</h2><form onsubmit="event.preventDefault();let u=document.getElementById('url').value;closeModal();add(u)"><input class="field" id="url" type="url" placeholder="https://example.com/article" required><div class="buttons"><button type="button" class="btn" onclick="closeModal()">Cancel</button><button class="primary">Save</button></div></form>`);document.getElementById('url').focus()}
 
@@ -603,11 +648,170 @@ function exportDiagnostics(){
 }
 
 function settings(){
- modal(`<h2>Article list settings</h2><p class="hint">Pouch ${APP_VERSION}</p><label>Sort articles<select id="list-sort" class="field"><option value="added">Date added (newest)</option><option value="published">Date published (newest)</option><option value="length">Reading length (longest)</option><option value="title">Title (A–Z)</option></select></label><label class="setting-toggle"><span>Partially read articles first</span><input id="partial-first" type="checkbox"></label><label class="setting-toggle"><span>Show article preview</span><input id="show-preview" type="checkbox"></label><label class="setting-toggle"><span>Show long titles (up to 4 lines)</span><input id="long-titles" type="checkbox"></label><label>Article list text size<select id="list-font" class="field"><option value="12">Small</option><option value="14">Normal</option><option value="16">Large</option><option value="18">Extra large</option></select></label><div class="offline-box"><div class="offline-text"><strong>Offline images</strong><div class="hint" id="offline-usage">…</div><div class="hint">Archiving keeps just a small thumbnail.</div></div><button class="btn" id="clear-offline" type="button">Clear</button></div><div class="settings-bottom"><button class="btn" id="sample-import">Import diagnostics</button><button class="btn" id="sample-export">Export diagnostics</button></div><div class="buttons"><button class="primary" id="save-list-settings">Done</button></div>`);
+ modal(`<h2>Article list settings</h2><p class="hint">Pouch ${APP_VERSION}</p><label>Sort articles<select id="list-sort" class="field"><option value="added">Date added (newest)</option><option value="published">Date published (newest)</option><option value="length">Reading length (longest)</option><option value="title">Title (A–Z)</option></select></label><label class="setting-toggle"><span>Partially read articles first</span><input id="partial-first" type="checkbox"></label><label class="setting-toggle"><span>Show article preview</span><input id="show-preview" type="checkbox"></label><label class="setting-toggle"><span>Show long titles (up to 4 lines)</span><input id="long-titles" type="checkbox"></label><label>Article list text size<select id="list-font" class="field"><option value="12">Small</option><option value="14">Normal</option><option value="16">Large</option><option value="18">Extra large</option></select></label><div class="offline-box"><div class="offline-text"><strong>Offline images</strong><div class="hint" id="offline-usage">…</div><div class="hint">Archiving keeps just a small thumbnail.</div></div><button class="btn" id="clear-offline" type="button">Clear</button></div><div class="backup-box"><strong>Backup and restore</strong><div class="hint" id="backup-info">…</div><label class="setting-toggle"><span>Include highlights and notes</span><input id="backup-hl" type="checkbox" checked></label><div class="backup-buttons"><button class="btn" id="backup-save" type="button">Back up</button><button class="btn" id="backup-restore" type="button">Restore</button></div></div><div class="settings-bottom"><button class="btn" id="sample-import">Import diagnostics</button><button class="btn" id="sample-export">Export diagnostics</button></div><div class="buttons"><button class="primary" id="save-list-settings">Done</button></div>`);
  for(const [id,value] of [['list-sort',prefs.listSort||'added'],['list-font',String(prefs.listFont||14)]])document.getElementById(id).value=value;
  for(const [id,value] of [['partial-first',prefs.partialFirst!==false],['show-preview',!!prefs.showPreview],['long-titles',!!prefs.longTitles]])document.getElementById(id).checked=value;
  document.getElementById('save-list-settings').onclick=()=>{prefs.listSort=document.getElementById('list-sort').value;prefs.listFont=+document.getElementById('list-font').value;prefs.partialFirst=document.getElementById('partial-first').checked;prefs.showPreview=document.getElementById('show-preview').checked;prefs.longTitles=document.getElementById('long-titles').checked;localStorage.setItem(PREF,JSON.stringify(prefs));closeModal();render()};
- document.getElementById('sample-import').onclick=importSamples;document.getElementById('sample-export').onclick=exportDiagnostics;setupOfflineSettings();
+ document.getElementById('sample-import').onclick=importSamples;document.getElementById('sample-export').onclick=exportDiagnostics;setupOfflineSettings();setupBackupSettings();
+}
+/* ===== Share (v4.2) ===== */
+function shareArticle(){
+ const a=articles.find(x=>x.url===current);if(!a)return;
+ const N=window.PouchNative;
+ if(N&&N.shareLink){try{N.shareLink(a.url,a.title||'');return}catch{}}
+ if(navigator.share){navigator.share({title:a.title||'',url:a.url}).catch(()=>{});return}
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(a.url).then(()=>toast('Link copied'),()=>toast('Could not copy the link'));return}
+ toast('Sharing is not available here');
+}
+/* ===== Backup and restore (v4.2) =====
+   A backup holds only what cannot be re-downloaded: addresses, titles, unread/archived state, progress,
+   dates and (optionally) highlights with notes. Article text and images are captured again on restore. */
+const BACKUP_FORMAT='pouch-backup',BACKUP_VERSION=1,BACKUP_MAX_BYTES=20*1024*1024;
+function backupStamp(d=new Date()){const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())}
+function buildBackup(includeHighlights){
+ let hl=0;
+ const list=articles.map(a=>{
+  const o={url:a.url,title:a.title||'',site:a.site||'',author:a.author||'',image:a.image||'',
+   published:a.published||(a.diagnostics&&a.diagnostics.publishedTime)||'',added:a.added||0,
+   archived:!!a.archived,read:!!a.read,lastRead:a.lastRead||0,progress:a.progress||0};
+  if(includeHighlights&&a.highlights&&a.highlights.length){
+   o.highlights=a.highlights.map(h=>{const x={text:h.text,context:h.context,start:h.start,end:h.end,date:h.date};if(h.note)x.note=h.note;return x});
+   hl+=o.highlights.length;
+  }
+  return o;
+ });
+ const archived=list.filter(x=>x.archived).length;
+ return {format:BACKUP_FORMAT,version:BACKUP_VERSION,app:'Pouch '+APP_VERSION,created:new Date().toISOString(),
+  counts:{articles:list.length,unread:list.length-archived,archived,highlights:hl},articles:list};
+}
+function lastBackupText(){
+ const t=+localStorage.getItem('pouch_last_backup')||0;
+ return t?'last backup '+new Date(t).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'never backed up';
+}
+function updateBackupInfo(){
+ const el=document.getElementById('backup-info');if(!el)return;
+ const hl=articles.reduce((n,a)=>n+(a.highlights?a.highlights.length:0),0);
+ el.textContent=articles.length+' article'+(articles.length===1?'':'s')+' \u00b7 '+hl+' highlight'+(hl===1?'':'s')+' \u00b7 '+lastBackupText();
+}
+function markBackedUp(){localStorage.setItem('pouch_last_backup',String(Date.now()));updateBackupInfo()}
+function setupBackupSettings(){
+ updateBackupInfo();
+ const cb=document.getElementById('backup-hl');if(cb){cb.checked=prefs.backupHighlights!==false;cb.onchange=()=>{prefs.backupHighlights=cb.checked;localStorage.setItem(PREF,JSON.stringify(prefs))}}
+ const save=document.getElementById('backup-save'),rest=document.getElementById('backup-restore');
+ if(save)save.onclick=doBackup;if(rest)rest.onclick=startRestore;
+}
+function doBackup(){
+ if(!articles.length){toast('Nothing to back up yet');return}
+ const json=JSON.stringify(buildBackup(prefs.backupHighlights!==false));
+ const name='pouch-backup-'+backupStamp()+'.json',N=window.PouchNative;
+ if(N){
+  if(!N.saveBackup){toast('Update the Pouch app to save backups',4000);return}
+  try{N.saveBackup(name,json);toast('Saving backup\u2026')}catch{toast('Could not start the backup',4000)}
+  return;
+ }
+ const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+ const link=document.createElement('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),4000);markBackedUp();toast('Backup downloaded');
+}
+window.backupSaved=(ok,msg)=>{if(ok){markBackedUp();toast('Backup saved to Downloads: '+msg,5000)}else toast('Backup failed: '+msg,5000)};
+function startRestore(){
+ const N=window.PouchNative;
+ if(N){if(!N.pickBackup){toast('Update the Pouch app to restore backups',4000);return}try{N.pickBackup()}catch{toast('Could not open the file picker',4000)}return}
+ const inp=document.createElement('input');inp.type='file';inp.accept='.json,application/json';inp.style.display='none';
+ inp.onchange=()=>{const f=inp.files&&inp.files[0];inp.remove();if(!f)return;
+  if(f.size>BACKUP_MAX_BYTES){toast('That file is too large to be a Pouch backup',4000);return}
+  f.text().then(t=>window.backupLoaded(f.name,t),()=>toast('Could not read that file',4000))};
+ document.body.append(inp);inp.click();
+}
+window.backupLoaded=(name,text)=>previewRestore(name,text);
+window.backupLoadFailed=msg=>toast('Could not open the backup: '+msg,5000);
+function bStr(v,max){return typeof v==='string'?v.trim().slice(0,max):''}
+function bNum(v,min,max,dflt){const n=typeof v==='number'?v:NaN;return Number.isFinite(n)?Math.min(max,Math.max(min,n)):dflt}
+function cleanBackupArticle(raw){
+ if(!raw||typeof raw!=='object'||Array.isArray(raw)||typeof raw.url!=='string'||raw.url.length>2000)return null;
+ const url=normal(raw.url);if(!url)return null;
+ const image=bStr(raw.image,2000),pub=bStr(raw.published,60);
+ const a={url,title:bStr(raw.title,500)||host(url),site:bStr(raw.site,200)||host(url),author:bStr(raw.author,200),
+  image:/^https?:\/\//i.test(image)?image:'',published:pub&&!Number.isNaN(Date.parse(pub))?pub:'',
+  added:bNum(raw.added,1,8.64e15,Date.now()),archived:raw.archived===true,read:raw.read===true,
+  lastRead:bNum(raw.lastRead,0,8.64e15,0),progress:Math.round(bNum(raw.progress,0,100,0))};
+ if(Array.isArray(raw.highlights)){
+  const hs=[];
+  for(const h of raw.highlights.slice(0,1000)){
+   if(!h||typeof h!=='object')continue;
+   const text=bStr(h.text,2000);if(!text)continue;
+   const x={id:newHid(),text,context:typeof h.context==='string'?h.context.slice(0,20000):'',date:bNum(h.date,1,8.64e15,Date.now())};
+   if(Number.isInteger(h.start)&&Number.isInteger(h.end)&&h.start>=0&&h.end>h.start){x.start=h.start;x.end=h.end}
+   const note=bStr(h.note,1000);if(note)x.note=note;
+   hs.push(x);
+  }
+  if(hs.length)a.highlights=hs;
+ }
+ return a;
+}
+function analyzeBackup(text){
+ let data;
+ try{data=JSON.parse(String(text).replace(/^\uFEFF/,''))}catch{return {error:'That file is not valid JSON, so it cannot be a Pouch backup.'}}
+ if(!data||typeof data!=='object'||Array.isArray(data)||data.format!==BACKUP_FORMAT||!Array.isArray(data.articles))return {error:'This does not look like a Pouch backup file.'};
+ if(!(Number(data.version)>=1)||Number(data.version)>BACKUP_VERSION)return {error:'This backup was made by a newer version of Pouch. Update the app and try again.'};
+ const have=new Set(articles.map(a=>a.url)),seen=new Set(),items=[];
+ const st={total:data.articles.length,unread:0,archived:0,existing:0,duplicates:0,invalid:0,restore:0,restoreUnread:0,restoreArchived:0,highlights:0,notes:0};
+ for(const raw of data.articles){
+  const a=cleanBackupArticle(raw);
+  if(!a){st.invalid++;continue}
+  if(a.archived)st.archived++;else st.unread++;
+  if(seen.has(a.url)){st.duplicates++;continue}
+  seen.add(a.url);
+  if(have.has(a.url)){st.existing++;continue}
+  items.push(a);st.restore++;
+  if(a.archived)st.restoreArchived++;else st.restoreUnread++;
+  for(const h of (a.highlights||[])){st.highlights++;if(h.note)st.notes++}
+ }
+ return {items,st,created:typeof data.created==='string'&&!Number.isNaN(Date.parse(data.created))?data.created:''};
+}
+let pendingRestore=null;
+function fileLine(name,created){
+ const d=created?new Date(created).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'';
+ return esc(name||'backup file')+(d?' \u00b7 made '+esc(d):'');
+}
+function previewRestore(name,text){
+ const an=analyzeBackup(text);
+ if(an.error){modal(`<h2>Can't restore this file</h2><p class="hint">${esc(an.error)}</p><div class="buttons"><button class="primary" id="rs-close">Close</button></div>`);document.getElementById('rs-close').onclick=closeModal;return}
+ const st=an.st;pendingRestore={an,name};
+ const skipped=st.existing+st.duplicates+st.invalid;
+ modal(`<h2>Restore backup?</h2><p class="hint">${fileLine(name,an.created)}</p>
+  <div class="rs-lines"><div><span>In the file</span><b>${st.total}</b></div>
+  <div><span>Unread / archived</span><b>${st.unread} / ${st.archived}</b></div>
+  <div><span>Already in your library (skipped)</span><b>${st.existing}</b></div>
+  ${st.duplicates?`<div><span>Repeated in the file (skipped)</span><b>${st.duplicates}</b></div>`:''}
+  ${st.invalid?`<div><span>Unreadable entries (skipped)</span><b>${st.invalid}</b></div>`:''}
+  <div class="rs-total"><span>Will be restored</span><b>${st.restore}</b></div></div>
+  ${st.restore?`<p class="hint">${st.restoreUnread} unread and ${st.restoreArchived} archived${st.highlights?`, with ${st.highlights} highlight${st.highlights===1?'':'s'}`:''}. Their text and images download again after the restore. Nothing in your library is changed or removed.</p>`:`<p class="hint">${skipped?'Everything in this file is already in your library, or could not be read.':'This backup has no articles.'}</p>`}
+  <div class="buttons"><button class="btn" id="rs-cancel">${st.restore?'Cancel':'Close'}</button>${st.restore?`<button class="primary" id="rs-go">Restore ${st.restore}</button>`:''}</div>`);
+ document.getElementById('rs-cancel').onclick=()=>{pendingRestore=null;closeModal()};
+ const go=document.getElementById('rs-go');if(go)go.onclick=()=>applyRestore();
+}
+function applyRestore(){
+ if(!pendingRestore)return;
+ const {an,name}=pendingRestore;pendingRestore=null;
+ const have=new Set(articles.map(a=>a.url)),added=[];let late=0;
+ for(const a of an.items){if(have.has(a.url)){late++;continue}have.add(a.url);added.push(a)}
+ const canCapture=!!(window.PouchNative&&PouchNative.captureWithScript);
+ const ordered=[...added.filter(a=>!a.archived),...added.filter(a=>a.archived)];
+ for(const a of ordered){a.html='';a.text='';a.state=canCapture?'queued':'failed';a.captureStage=canCapture?'Restoring\u2026':'';articles.push(a)}
+ save();filter=filter==='highlights'?'inbox':filter;render();
+ if(canCapture)ordered.forEach((a,i)=>setTimeout(()=>{if(articles.includes(a)&&a.state==='queued')PouchNative.captureWithScript(a.url,EXTRACTION_SCRIPT)},i*25));
+ const st=an.st,u=added.filter(a=>!a.archived).length,ar=added.length-u;
+ let hl=0,nt=0;for(const a of added)for(const h of (a.highlights||[])){hl++;if(h.note)nt++}
+ const already=st.existing+late;
+ modal(`<h2>Restore complete</h2><p class="hint">${fileLine(name,an.created)}</p>
+  <div class="statgrid"><div><strong>${added.length}</strong><span>Restored</span></div><div><strong>${already}</strong><span>Already had</span></div><div><strong>${st.invalid+st.duplicates}</strong><span>Skipped</span></div></div>
+  <div class="rs-lines"><div><span>Restored as unread</span><b>${u}</b></div><div><span>Restored as archived</span><b>${ar}</b></div>
+  <div><span>Highlights restored</span><b>${hl}</b></div><div><span>Highlights with notes</span><b>${nt}</b></div>
+  ${st.duplicates?`<div><span>Repeated in the file</span><b>${st.duplicates}</b></div>`:''}${st.invalid?`<div><span>Unreadable entries</span><b>${st.invalid}</b></div>`:''}</div>
+  <p class="hint">${added.length?(canCapture?'Pouch is now downloading the restored articles one at a time. You can follow their progress in the list.':'Open Pouch on your phone to download the restored articles.'):'No new articles were added.'}</p>
+  <div class="buttons"><button class="primary" id="rs-done">Done</button></div>`);
+ document.getElementById('rs-done').onclick=closeModal;
 }
 function recapture(){if(!current)return;const a=articles.find(x=>x.url===current);if(!a)return;
  if(a.recapturing){toast('Already recapturing');return}
@@ -616,6 +820,7 @@ function recapture(){if(!current)return;const a=articles.find(x=>x.url===current
 
 
 if(current&&!articles.some(a=>a.url===current)){current=null;localStorage.removeItem('pouch_active_article')}
+ensureHighlightIds();
 render();
 if(current)requestAnimationFrame(()=>{const a=articles.find(x=>x.url===current);if(a){const h=Math.max(0,document.documentElement.scrollHeight-innerHeight);scrollTo(0,Math.round(h*(a.progress||0)/100))}});
 setTimeout(backfillImages,2500);
